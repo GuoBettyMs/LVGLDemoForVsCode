@@ -26,7 +26,7 @@
 extern "C" {
 #endif
 
-#include "lvgl/lvgl.h"
+#include "lvgl.h"
 
 // 声明字体
 // LV_FONT_DECLARE(font_04B_20_8);	
@@ -35,6 +35,8 @@ extern "C" {
 // LV_FONT_DECLARE(font_bahnschrift_18);	
 // LV_FONT_DECLARE(font_bahnschrift_20);	
 
+LV_FONT_DECLARE(font_fsex300_16_2);
+LV_FONT_DECLARE(font_isdt_c8pro_18_2); //16
 LV_FONT_DECLARE(font_isdtyahei_18_2); //16
 LV_FONT_DECLARE(font_FUSION_PIXEL_PROPORTIONAL_12_2);
 

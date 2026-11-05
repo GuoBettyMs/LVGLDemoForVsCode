@@ -17,8 +17,9 @@
 #include "lvgl/demos/lv_demos.h"
 #include "glob.h"
 
-
+#include "ui_desks/c8pro/page_main_v3.h"
 #include "ui_desks/n8evo/page_main.h"
+#include "ui_desks/trae_demo/demo_main.h"
 
 /*********************
  *      DEFINES
@@ -81,9 +82,11 @@ int main(int argc, char **argv)
 
   #if LV_USE_OS == LV_OS_NONE
  
-  // lv_demo_widgets();
-  page_create_v2();
 
+  // lv_demo_widgets();
+  // page_create_v2();
+  // trae_demo_create();
+  page_main_create_v3();
 
   while(1) {
           

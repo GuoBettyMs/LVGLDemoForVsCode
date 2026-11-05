@@ -58,10 +58,10 @@ LV_IMAGE_DECLARE(img_num_7);
 LV_IMAGE_DECLARE(img_num_8);
 LV_IMAGE_DECLARE(img_num_9);
 
-LV_IMAGE_DECLARE(img_small_charge);
-LV_IMAGE_DECLARE(img_small_cycle);
+// LV_IMAGE_DECLARE(img_small_charge);
+// LV_IMAGE_DECLARE(img_small_cycle);
 LV_IMAGE_DECLARE(img_small_error);
-LV_IMAGE_DECLARE(img_small_none);
+// LV_IMAGE_DECLARE(img_small_none);
 
 LV_IMAGE_DECLARE(img_bar_none);
 LV_IMAGE_DECLARE(img_bar_charge);
@@ -81,15 +81,15 @@ LV_IMAGE_DECLARE(img_A);
 LV_IMAGE_DECLARE(img_B);
 
 
-LV_IMAGE_DECLARE(img_wifi);
-LV_IMAGE_DECLARE(img_mobile_con);
-LV_IMAGE_DECLARE(img_sound);
-LV_IMAGE_DECLARE(img_home_lock);
-LV_IMAGE_DECLARE(img_pause);
+// LV_IMAGE_DECLARE(img_wifi);
+// LV_IMAGE_DECLARE(img_mobile_con);
+// LV_IMAGE_DECLARE(img_sound);
+// LV_IMAGE_DECLARE(img_home_lock);
+// LV_IMAGE_DECLARE(img_pause);
 LV_IMAGE_DECLARE(img_home_menu);
 LV_IMAGE_DECLARE(img_activate_chging);
-LV_IMAGE_DECLARE(img_home_unlock);
-LV_IMAGE_DECLARE(img_no_sound);
+// LV_IMAGE_DECLARE(img_home_unlock);
+// LV_IMAGE_DECLARE(img_no_sound);
 LV_IMAGE_DECLARE(img_play);
 
 
@@ -141,7 +141,7 @@ LV_IMAGE_DECLARE(img_chemistry);
 LV_IMAGE_DECLARE(img_task_selection);
 LV_IMAGE_DECLARE(img_condition);
 LV_IMAGE_DECLARE(img_current_setting);
-LV_IMAGE_DECLARE(img_charge_current);
+// LV_IMAGE_DECLARE(img_charge_current);
 LV_IMAGE_DECLARE(img_discharge_current);
 LV_IMAGE_DECLARE(img_task_cycle);
 

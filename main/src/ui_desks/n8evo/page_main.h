@@ -17,6 +17,7 @@ extern "C" {
 #include <stdlib.h>   // arc4random 在 stdlib.h 中
 #include "lvgl.h"
 
+#include "../../ui_desks/c8pro/page_main_v3.h"
 #include "../../common.h"
 #include "img/image_defines.h"
 
@@ -46,36 +47,36 @@ extern "C" {
 #define GET_BATT_INDEX(comp_idx, bar_idx) (MAX_BATT_CNT_IN_COM * (comp_idx) + (bar_idx)) // 定义电池索引计算的宏
 
 
-typedef enum {
-    LAYOUT_VER = 0,
-    LAYOUT_HOR = 1,
-    LAYOUT_COUNT
-} layout_type_t;                       // 布局类型枚举
+// typedef enum {
+//     LAYOUT_VER = 0,
+//     LAYOUT_HOR = 1,
+//     LAYOUT_COUNT
+// } layout_type_t;                       // 布局类型枚举
 
 /***********************  电池数据结构**********************/
-typedef struct {
-    bool chg_setting;
-    bool is_compressed;
-    bool BatteryLoad;
-    eTaskState_t TaskState;
-    eBatteryType_t batt_type;          // 电池类型，如 1:"Li-ion"
-    eTaskType_t work_status;           // 0:充电中,1:分析...
-    uint8_t value_percent;             // 电量百分比 (0-100)
-    int8_t value_tempc;
-    int16_t vol_mv;
-    int16_t cur_ma;
-    int16_t value_tempf;
-    uint16_t setting_items[7]; // 索引 0~6 对应：chemistry, task, current, condition , charge_c, discharge_c, cycle_cnt
-    uint16_t line_chart_init_data;
-    uint16_t line_chart_max_data;
-    uint16_t line_chart_min_data;
-    int16_t line_chart_data_total_cnt;
-    int32_t line_chart_data[LINE_CHART_DISPLAY_POINT]; //曲线数据
-    uint32_t time_s;
-    uint32_t value_mah;
-    uint32_t value_Ohms;
-    uint32_t value_mWh;
-} batt_data_t;
+// typedef struct {
+//     bool chg_setting;
+//     bool is_compressed;
+//     bool BatteryLoad;
+//     eTaskState_t TaskState;
+//     eBatteryType_t batt_type;          // 电池类型，如 1:"Li-ion"
+//     eTaskType_t work_status;           // 0:充电中,1:分析...
+//     uint8_t value_percent;             // 电量百分比 (0-100)
+//     int8_t value_tempc;
+//     int16_t vol_mv;
+//     int16_t cur_ma;
+//     int16_t value_tempf;
+//     uint16_t setting_items[7]; // 索引 0~6 对应：chemistry, task, current, condition , charge_c, discharge_c, cycle_cnt
+//     uint16_t line_chart_init_data;
+//     uint16_t line_chart_max_data;
+//     uint16_t line_chart_min_data;
+//     int16_t line_chart_data_total_cnt;
+//     int32_t line_chart_data[LINE_CHART_DISPLAY_POINT]; //曲线数据
+//     uint32_t time_s;
+//     uint32_t value_mah;
+//     uint32_t value_Ohms;
+//     uint32_t value_mWh;
+// } batt_data_t;
 
 typedef struct {
     lv_obj_t* bg;                       // 电池整体对象
@@ -156,23 +157,23 @@ typedef struct {
 } setting_row_display_t;    //设置行的全部显示内容
 
 
-// 定义任务值到字符串ID的映射
-static const struct {
-    int32_t value;
-    int32_t str_id;
-} task_value_to_strid[] = {
-    {0, STR_CHARGE},
-    {1, STR_DISCHARGE},
-    {2, STR_STORAGE},
-    {3, STR_CYCLE},
-    {4, STR_ANALYSE},
-    {5, STR_ACTIVATE},
-    {6, STR_DESTROY},  
-};
+// // 定义任务值到字符串ID的映射
+// static const struct {
+//     int32_t value;
+//     int32_t str_id;
+// } task_value_to_strid[] = {
+//     {0, STR_CHARGE},
+//     {1, STR_DISCHARGE},
+//     {2, STR_STROAGE},
+//     {3, STR_CYCLE},
+//     {4, STR_ANALYSE},
+//     {5, STR_ACTIVATION},
+//     {6, STR_DESTROY},  
+// };
 
-typedef struct {
-    uint8_t slave_device_count; //识别到内部电池的工作仓数量
-}ui_data_t;
+// typedef struct {
+//     uint8_t slave_device_count; //识别到内部电池的工作仓数量
+// }ui_data_t;
 
 void page_create_v2(void);
 

@@ -36,9 +36,9 @@ typedef struct {
     size_t total_size;  /**< Total heap size */
     size_t free_cnt;
     size_t free_size;   /**< Size of available memory */
-    size_t free_biggest_size; //最大连续空闲快
+    size_t free_biggest_size;
     size_t used_cnt;
-    size_t max_used;    //历史上的最大使用量 /**< Max size of Heap memory used */
+    size_t max_used;    /**< Max size of Heap memory used */
     uint8_t used_pct;   /**< Percentage used */
     uint8_t frag_pct;   /**< Amount of fragmentation */
 } lv_mem_monitor_t;
@@ -104,6 +104,16 @@ void lv_free(void * data);
  * @return pointer to the new memory, NULL on failure
  */
 void * lv_realloc(void * data_p, size_t new_size);
+
+/**
+ * Reallocate a memory with a new size. The old content will be kept.
+ * In case of failure, the old pointer is free'd.
+ * @param data_p pointer to an allocated memory.
+ *               Its content will be copied to the new memory block and freed
+ * @param new_size the desired new size in byte
+ * @return pointer to the new memory, NULL on failure
+ */
+void * lv_reallocf(void * data_p, size_t new_size);
 
 /**
  * Used internally to execute a plain `malloc` operation

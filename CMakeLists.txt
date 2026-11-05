@@ -77,17 +77,25 @@ target_include_directories(lvgl PUBLIC ${PROJECT_SOURCE_DIR} ${SDL2_INCLUDE_DIRS
 file(GLOB FONT_SOURCES 
     ${PROJECT_SOURCE_DIR}/main/src/assets/font/*.c
 )
-# set(FONT_SOURCES
-#     ${PROJECT_SOURCE_DIR}/main/src/assets/font/font_1.c
-# )
 
-# 定义图像文件列表
-file(GLOB IMG_SOURCES 
-    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/img/*.c
-)
 # 定义多语言文件列表
 file(GLOB LANGUAGE_SOURCES 
     ${PROJECT_SOURCE_DIR}/main/src/assets/language/language.c
+)
+
+file(GLOB TRAE_DEMO 
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/trae_demo/*.c
+)
+
+file(GLOB N8_EVO 
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/page_main.c
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/img/*.c
+)
+
+# ${TRAE_DEMO} 
+file(GLOB C8_PRO 
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/c8pro/*.c
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/c8pro/assets/img/*.c
 )
 
 # 主可执行文件（add_executable）
@@ -110,14 +118,15 @@ else()
     add_executable(main
         ${PROJECT_SOURCE_DIR}/main/src/mouse_cursor_icon.c
         ${PROJECT_SOURCE_DIR}/main/src/main.c
-        ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/page_main.c
         ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/User_communication.c
         ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/User_gpio.c
         ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/chart_process.cpp
         ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/TChartUpdator.cpp
+        ${TRAE_DEMO}
+        ${N8_EVO}
+        ${C8_PRO}
         ${LANGUAGE_SOURCES}
         ${FONT_SOURCES}
-        ${IMG_SOURCES}
     )
 endif()
 

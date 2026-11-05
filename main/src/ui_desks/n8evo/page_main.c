@@ -5,11 +5,12 @@
 
 #include "page_main.h"
 
+
 static void bar_page_create();
 static void on_language_changed();
 
- static int get_task_list_idx(int row);
-int get_sub_items_count(int row_idx);
+static int get_task_list_idx(int row);
+static int get_sub_items_count(int row_idx);
 void stanby_page_create(void);
 static void bar_page_create();
 void task_setting_click_event_cb(lv_event_t* e);
@@ -23,7 +24,7 @@ static bool btn_group_activate = 0;
 
 static uint8_t current_lang = LANGUAGE_EN;
 
-static batt_data_t g_batt_data[MAX_BATT_TOTAL_COUNT];
+batt_data_t g_batt_data[MAX_BATT_TOTAL_COUNT];
 
 /***********************  样式 **********************/
 static lv_style_t bg_style;
@@ -132,21 +133,21 @@ static const uint16_t storage_current_value[][2] =
     {100,6000},     //hor
 };
 
-static const int32_t task_value[][7] =   
-{
-    {STR_CHARGE, STR_DISCHARGE, STR_STORAGE, STR_CYCLE, STR_ANALYSE, STR_ACTIVATE, STR_DESTROY, -1},  
-    {STR_CHARGE, STR_DESTROY, -1},    
-    {STR_CHARGE, STR_DISCHARGE, STR_CYCLE, STR_ANALYSE, STR_ACTIVATE, STR_DESTROY, -1},
-};
+// static const int32_t task_value[][7] =   
+// {
+//     {STR_CHARGE, STR_DISCHARGE, STR_STROAGE, STR_CYCLE, STR_ANALYSE, STR_ACTIVATION, STR_DESTROY, -1},  
+//     {STR_CHARGE, STR_DESTROY, -1},    
+//     {STR_CHARGE, STR_DISCHARGE, STR_CYCLE, STR_ANALYSE, STR_ACTIVATION, STR_DESTROY, -1},
+// };
 
 static const setting_row_display_t tasksetting_display_rows[] = 
 {
     {&img_arrow_back, NULL, STR_TASK, -1, {-1}},
     {&img_chemistry, NULL, STR_BATTERY, -1, {STR_AUTO, STR_LIHV, STR_LILON, STR_LIFE, STR_NIZN, STR_NIMH, STR_1_5_LILON, -1}},
-    {&img_task_selection, NULL, STR_TASK_SELECTION, -1, {task_value[2][0], -1}},
-    {&img_current_setting, NULL, STR_CURRENT, -1, {chg_current_value[0][0], -1}},
+    {&img_task_selection, NULL, STR_TASK_SETING, -1, {task_value[2][0], -1}},
+    {&img_current_setting, NULL, STR_CURRENT_SET, -1, {chg_current_value[0][0], -1}},
     {&img_condition, NULL, STR_CONDITION, -1, {chg_conditon_value[0][0], -1}},
-    {&img_charge_current, NULL, STR_CHARGE_CURRENT, -1, {chg_current_value[0][0], -1}},
+    {&img_current_setting, NULL, STR_CHARGE_CURRENT, -1, {chg_current_value[0][0], -1}},
     {&img_discharge_current, NULL, STR_DISCHARGE_CURRENT, -1, {dischg_current_value[0][0], -1}},
     {&img_task_cycle, NULL, STR_CYCLES, -1, {5, 10, 15, 20, 25, 30, -1}},
     {&img_start, NULL, STR_START_TASK, -1, {-1}},
@@ -187,9 +188,9 @@ ui_data_t g_ui_data;
 static lv_timer_t* UI_Updata_Timer = NULL;
 static const setting_row_display_t stanby_display_btns[] = 
 {
-    {&img_no_sound, &img_sound, STR_SOUND, STR_SOUND,{-1}},
-    {&img_home_lock, &img_home_unlock, STR_LOCK, STR_UNLOCK, {-1}},
-    {&img_pause, &img_play, STR_PAUSE, STR_START, {-1}},
+    {&img_activate_chging, &img_activate_chging, STR_SOUND, STR_SOUND,{-1}},
+    {&img_activate_chging, &img_activate_chging, STR_LOCK, STR_UNLOCK, {-1}},
+    {&img_play, &img_play, STR_PAUSE, STR_START, {-1}},
     {&img_home_menu, &img_home_menu, STR_MENU, STR_MENU, {-1}}
 };
 
@@ -202,17 +203,28 @@ static lv_obj_t* bottom_objs[5];
 
 /*变量*/
 static task_settingrow_type_t current_selected_menu_idx = 0; //当前所选设置行的索引,0-标题行
-static int32_t menu_items_data[5]; //不含标题
-static const setting_row_display_t menu_display_rows[] = 
+static int32_t menu_items_data_1[5] = {0, 0, 0, 0, 0}; //不含标题
+// static const setting_row_display_t menu_display_rows[] = 
+// {   
+//     {&img_arrow_back, NULL, STR_MENU, -1, {-1}},
+//     {&img_volume_high, NULL, STR_VOLUME, -1, {STR_OFF, STR_LOW, STR_MID, STR_HIG, -1}},
+//     {&img_brightness, NULL, STR_BACKLIGHT, -1, {STR_OFF, STR_LOW, STR_MID, STR_HIG, -1}},
+//     {&img_theme, NULL, STR_LANGUAGE, -1, {STR_ENGLISH, STR_CHINESE, -1}},
+//     {&img_capacitylimit, NULL, STR_CAPACITY_LIMIT, -1, {STR_OFF, STR_ON, -1}},
+//     {&img_activate_chging, NULL, STR_ACTIVATE_CHARGING, -1, {STR_OFF, STR_ON, -1}},
+// };  //每行的显示内容,0-标题行
+static const setting_row_display_t menu_display_rows[MAX_MENU_ROW_COUNT] = 
 {   
-    {&img_arrow_back, NULL, STR_MENU, -1, {-1}},
-    {&img_volume_high, NULL, STR_VOLUME, -1, {STR_OFF, STR_LOW, STR_MID, STR_HIG, -1}},
-    {&img_brightness, NULL, STR_BRIGHTNESS, -1, {STR_OFF, STR_LOW, STR_MID, STR_HIG, -1}},
-    {&img_theme, NULL, STR_LANGUAGE, -1, {STR_ENGLISH, STR_CHINESE, -1}},
+    {&img_arrow_back, NULL, STR_SYS_SETING, -1, {-1}},
+    {&img_volume_high, NULL, STR_VOLUME, -1, {STR_LOW, STR_MID, STR_HIG, -1}},
+    {&img_brightness, NULL, STR_BACKLIGHT, -1, {STR_OFF, STR_LOW, STR_MID, STR_HIG, -1}},
     {&img_capacitylimit, NULL, STR_CAPACITY_LIMIT, -1, {STR_OFF, STR_ON, -1}},
-    {&img_activate_chging, NULL, STR_ACTIVATE_CHARGING, -1, {STR_OFF, STR_ON, -1}},
+    {&img_capacitylimit, NULL, STR_ACTIVATE_CHARGING, -1, {STR_OFF, STR_ON, -1}},
+    {&img_activate_chging, NULL, STR_LANGUAGE, -1, {STR_ENGLISH, STR_CHINESE, STR_HK, STR_JA, STR_DE, STR_FR, STR_ES, STR_PY, -1}},
+    {&img_activate_chging, NULL, STR_SELFTEST, -1, {-1}},
+    {&img_activate_chging, NULL, STR_FACT_PARA, -1, { -1}},
+    {&img_activate_chging, NULL, STR_ABOUT, -1, {-1}},
 };  //每行的显示内容,0-标题行
-
 
 
 /*控件*/
@@ -270,7 +282,7 @@ static lv_obj_t* menu_sub_container[MAX_SETTING_ROW_COUNT] = {NULL};    //子 la
  * @brief 删除对象
  * @param layout 对象
  */
-void lv_delete_layout(lv_obj_t **layout)
+static void lv_delete_layout_1(lv_obj_t **layout)
 {
     if(*layout != NULL)
     {
@@ -392,22 +404,22 @@ static inline void format_time(char* buf, uint32_t run_time) {
     lv_snprintf(buf, 32, "%02d:%02d:%02d", hours, mins, secs);
 }
 
-/**
- * @brief 获取任务条件
- * @param eBatteryType_t 电池类型
- */
-const int32_t* get_task_setting(eBatteryType_t batt_type)
-{
-    switch (batt_type)
-    {
-    case btAuto:
-        return task_value[1];
-    case btNiMHCd:
-        return task_value[2];
-    default:
-        return task_value[0];
-    }
-}
+// /**
+//  * @brief 获取任务条件
+//  * @param eBatteryType_t 电池类型
+//  */
+// static const int32_t* get_task_setting_1(eBatteryType_t batt_type)
+// {
+//     switch (batt_type)
+//     {
+//     case btAuto:
+//         return task_value[1];
+//     case btNiMHCd:
+//         return task_value[2];
+//     default:
+//         return task_value[0];
+//     }
+// }
 
 
 /**
@@ -449,14 +461,14 @@ int find_task_ui_index_by_options(int32_t task_value, int32_t* option_ids){
  */
 const lv_image_dsc_t* get_stanbybatt_workstatus_img(int32_t value){
     switch (value) {
-        case ttCharge: return &img_small_charge;
+        case ttCharge: return &img_batt_charge;
         case ttDischarge: return &img_batt_discharge;
         case ttStorage: return &img_batt_storage; 
-        case ttCycle: return &img_small_cycle;
+        case ttCycle: return &img_batt_cycle;
         case ttAnalysis: return &img_batt_analyse; 
         case ttActivate: return &img_batt_activate; 
         case ttDestroy: return &img_batt_destory;
-        default: return &img_small_none; 
+        default: return &img_bar_none; 
     }
 }
 
@@ -614,6 +626,23 @@ static void set_volcur_image_text(lv_obj_t* cont, const char* str)
 }
 
 /**
+ * @brief 获取任务条件
+ * @param eBatteryType_t 电池类型
+ */
+static const int32_t* get_task_setting_1(eBatteryType_t batt_type)
+{
+    switch (batt_type)
+    {
+    case btAuto:
+        return task_value[1];
+    case btNiMHCd:
+        return task_value[2];
+    default:
+        return task_value[0];
+    }
+}
+
+/**
  * @brief 更新进度条值
  * @param batt_comp_idx 电池仓索引
  * @param bar_idx 进度条索引，0-3: 纵向电池，4-5：横向电池
@@ -664,7 +693,7 @@ static void update_stanby_bar_value(int batt_comp_idx, int bar_idx)
  * @param bar_idx 进度条索引, 0-3: 纵向电池，4-5：横向电池
  * @param is_info_page  true:信息页面,false:进度条页面
  */
-void update_bar_batt_type_text(int bar_idx, bool is_info_page) {
+static void update_bar_batt_type_text(int bar_idx, bool is_info_page) {
     int batt_idx = GET_BATT_INDEX(current_selected_batt_comp_idx, bar_idx);
     if (batt_idx >= MAX_BATT_TOTAL_COUNT) return;
     batt_data_t* data = &g_batt_data[batt_idx];
@@ -680,7 +709,7 @@ void update_bar_batt_type_text(int bar_idx, bool is_info_page) {
         }
         if (b.info_label_value)
         {
-            const int32_t* option_ids = get_task_setting(data->batt_type);
+            const int32_t* option_ids = get_task_setting_1(data->batt_type);
             char buf[32];
             int actual_ui_idx = find_task_ui_index_by_options(data->work_status, option_ids);
             char* work_staus = GetLanguageString(data->TaskState == tsStandby ? STR_STANDBY : option_ids[actual_ui_idx]);
@@ -710,7 +739,7 @@ void update_bar_batt_type_text(int bar_idx, bool is_info_page) {
  * @param bar_idx 进度条索引, 0-3: 纵向电池，4-5：横向电池
  * @param is_info_page true:信息页面,false:进度条页面
  */
-void update_bar_batt_volcur_text(int bar_idx, bool is_info_page) {
+static void update_bar_batt_volcur_text(int bar_idx, bool is_info_page) {
     int batt_idx = GET_BATT_INDEX(current_selected_batt_comp_idx, bar_idx);
     if (batt_idx >= MAX_BATT_TOTAL_COUNT) return;
     batt_data_t* data = &g_batt_data[batt_idx];
@@ -781,7 +810,7 @@ void update_bar_batt_volcur_text(int bar_idx, bool is_info_page) {
  * @param bar_idx 进度条索引, 0-3: 纵向电池，4-5：横向电池
  * @param is_info_page true:信息页面,false:进度条页面
  */
-void update_bar_batt_time_text(int bar_idx, bool is_info_page) {
+static void update_bar_batt_time_text(int bar_idx, bool is_info_page) {
     int batt_idx = GET_BATT_INDEX(current_selected_batt_comp_idx, bar_idx);
     if (batt_idx >= MAX_BATT_TOTAL_COUNT) return;
     batt_data_t* data = &g_batt_data[batt_idx];
@@ -935,7 +964,7 @@ void update_batt_per_text(int bar_idx) {
 
 
 
- const lv_image_dsc_t* get_barbatt_workstatus_img(int32_t value){
+ static const lv_image_dsc_t* get_barbatt_workstatus_img(int32_t value){
     switch (value) {
         case ttCharge: return &img_bar_charge;
         case ttDischarge: return &img_bar_discharge;
@@ -952,7 +981,7 @@ void update_batt_per_text(int bar_idx) {
  * @brief 更新进度条状态图像
  * @param bar_idx 进度条索引, 0-3: 纵向电池，4-5：横向电池
  */
-void update_bar_batt_img(int bar_idx)
+static void update_bar_batt_img(int bar_idx)
 {
     int batt_idx = GET_BATT_INDEX(current_selected_batt_comp_idx, bar_idx);
     if (batt_idx >= MAX_BATT_TOTAL_COUNT) return;
@@ -1034,7 +1063,7 @@ static void update_bar_batt_workstatus(int bar_idx)
 
 }
 
-void update_battery_info_ui(int batt_index) {
+static void update_battery_info_ui(int batt_index) {
     if (batt_index < 0 || batt_index >= MAX_BATT_TOTAL_COUNT || info_layout == NULL) return;
     int comp_index = batt_index % MAX_BATT_CNT_IN_COM;
 
@@ -1055,7 +1084,7 @@ void update_battery_info_ui(int batt_index) {
     update_batt_wh_text(comp_index);
 }
 
-void update_battery_ui(int batt_index,bool refresh) {
+static void update_battery_ui(int batt_index,bool refresh) {
     if (batt_index < 0 || batt_index >= MAX_BATT_TOTAL_COUNT || bar_layout == NULL || (info_layout && !refresh)) return;
     int comp_index = batt_index % MAX_BATT_CNT_IN_COM;
 
@@ -1070,7 +1099,7 @@ void update_battery_ui(int batt_index,bool refresh) {
     update_bar_batt_time_text(comp_index, false); 
 }
 
-void reset_line_chart_data(int battI)
+static void reset_line_chart_data(int battI)
 {
     if (battI < 0 || battI >= MAX_BATT_TOTAL_COUNT) return;
     for(int i =0;i<sizeof(g_batt_data[battI].line_chart_data)/sizeof(g_batt_data[battI].line_chart_data[0]);i++)
@@ -1285,7 +1314,7 @@ static batt_data_t* get_current_batt_data(void) {
  * @param work_status 工作状态
  * @param g_current_layout 当前布局
  */
-uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_layout)
+static uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_layout)
 {
     switch (work_status)
     {
@@ -1306,7 +1335,7 @@ uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_la
  * @param batt_type 电池类型
  * @param work_status 工作状态
  */
-uint16_t *get_condition_setting(eBatteryType_t batt_type,eTaskType_t work_status)
+static uint16_t *get_condition_setting(eBatteryType_t batt_type,eTaskType_t work_status)
 {
     switch (work_status)
     {
@@ -1395,7 +1424,7 @@ static int32_t get_suggested_condition_by_battery_type(void) {
  * @brief 将任务字符串转为对应索引
  * @param str 任务字符串
  */
-int32_t parse_task_string_to_int32(const char* str) {
+static int32_t parse_task_string_to_int32(const char* str) {
     if (!str) return -1;
     for (size_t i = 0; i < sizeof(task_value_to_strid)/sizeof(task_value_to_strid[0]); ++i) {
         const char* localized = GetLanguageString(task_value_to_strid[i].str_id);
@@ -1413,12 +1442,12 @@ int32_t parse_task_string_to_int32(const char* str) {
  * @brief 在任务条件数组中找到对应的 ui 索引
  * @param task_value 任务索引值
  */
-int find_ui_index_by_task(int32_t task_value) {
+static int find_ui_index_by_task(int32_t task_value) {
     batt_data_t* batt_data = get_current_batt_data();
     int type = batt_data->setting_items[0]; // 第0项是电池类型索引
 
     // 获取当前电池类型对应的任务选项ID列表（以0结尾）
-    const int32_t* option_ids = get_task_setting(type);//get_current_task_options_by_battery_type();
+    const int32_t* option_ids = get_task_setting_1(type);//get_current_task_options_by_battery_type();
 
     // 根据 task_value 查找对应的字符串ID
     int32_t target_str_id = -1;
@@ -1452,7 +1481,7 @@ int find_ui_index_by_task(int32_t task_value) {
  * @param setting_row_idx 任务行
  * @param data 数据值
  */
-void update_setting_row_value(int setting_row_idx, int data) {
+static void update_setting_row_value(int setting_row_idx, int data) {
     // 检查该行是否可见
     if (lv_obj_has_flag(setting_mainlist[setting_row_idx].row_cont, LV_OBJ_FLAG_HIDDEN)) {
         return;
@@ -1482,7 +1511,7 @@ void update_setting_row_value(int setting_row_idx, int data) {
             break;
 
         case SET_TASK: // Task
-            option_ids = get_task_setting(type);
+            option_ids = get_task_setting_1(type);
             int actual_ui_idx = find_ui_index_by_task(data);
             snprintf(new_text, sizeof(new_text), "%s", GetLanguageString(option_ids[actual_ui_idx]));
             break;
@@ -1732,7 +1761,7 @@ static void child_click_cb(lv_event_t *e) {
 
         // ====== 1. 如果点击已选中子项 → 仅折叠（删除） ======
         if (current_selected_sub == clicked_sub_idx) {
-            lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
+            lv_delete_layout_1(&setting_sub_container[current_selected_taskrow_idx]);
             
             // 清除父按钮的选中样式
             cancel_selected_setting_row();
@@ -1769,7 +1798,7 @@ static void child_click_cb(lv_event_t *e) {
         int row = current_selected_taskrow_idx;
         int32_t newdata = 0;
         const uint16_t* u16option_ids; 
-        const int32_t* option_ids = get_task_setting(type);
+        const int32_t* option_ids = get_task_setting_1(type);
         switch (row) {
             case SET_CHEMISTRY: 
                 newdata = clicked_sub_idx;
@@ -1821,7 +1850,7 @@ static void child_click_cb(lv_event_t *e) {
         {
             int ui_index = 0;
             ui_index = find_ui_index_by_task(data->setting_items[1]);
-            const int32_t* option_ids = get_task_setting(type);
+            const int32_t* option_ids = get_task_setting_1(type);
             const char* value_str = GetLanguageString(option_ids[ui_index]);
             newdata = parse_task_string_to_int32(value_str);
             data->setting_items[1] = newdata;
@@ -1890,7 +1919,7 @@ static void child_click_cb(lv_event_t *e) {
  * @param label 需要更新的标签
  * @param ui_idx 子列表 ui 索引
  */
-void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_idx){
+static void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_idx){
 
     // 获取子对象数量，即选项列表长度
     // printf("update row(%d) item list value = %ld \n", setting_row_idx, ui_idx);
@@ -1909,7 +1938,7 @@ void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_i
             break;
 
         case SET_TASK://Task
-            option_ids = get_task_setting(type);
+            option_ids = get_task_setting_1(type);
             snprintf(buf, sizeof(buf), "%s", GetLanguageString(option_ids[ui_idx]));
             break;
 
@@ -1965,7 +1994,7 @@ void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_i
  * @brief 获取子项ID数组长度
  * @param row_idx 任务行
  */
-int get_sub_items_count(int row_idx) {
+static int get_sub_items_count(int row_idx) {
     layout_type_t g_current_layout = batt_coms[current_selected_batt_comp_idx].batt_cont_layout;
     batt_data_t* data = get_current_batt_data();
     int type = data->setting_items[0]; // 第0项是电池类型索引
@@ -1981,7 +2010,7 @@ int get_sub_items_count(int row_idx) {
     }
     else if(row_idx == SET_TASK)
     {
-        const int32_t* option_ids = get_task_setting(type);
+        const int32_t* option_ids = get_task_setting_1(type);
         while (option_ids[length] != -1) {
             length++;
         }
@@ -2030,7 +2059,7 @@ int get_sub_items_count(int row_idx) {
  * @param parent 父容器指针
  * @param is_last 是否为最后一行（最后一行不显示右箭头，且值默认为空）
  */
-setting_row_widgets_t create_setting_row(lv_obj_t* parent, bool is_last)
+static setting_row_widgets_t create_setting_row(lv_obj_t* parent, bool is_last)
 {
     setting_row_widgets_t widget;
 
@@ -2119,7 +2148,7 @@ static lv_obj_t* add_item_list(int row_i)
 
     if (item_list) {
         printf("item_list != NULL\n");
-        lv_delete_layout(&item_list);
+        lv_delete_layout_1(&item_list);
     }
 
 
@@ -2129,7 +2158,7 @@ static lv_obj_t* add_item_list(int row_i)
         while (sub_option_ids[length] != -1) {
             length++;
         }
-        current_selected = row_i <= 0 ? 0 : menu_items_data[row_i-1];     //选中的子项索引
+        current_selected = row_i <= 0 ? 0 : menu_items_data_1[row_i-1];     //选中的子项索引
 
         item_list = lv_obj_create(menu_layout);
         lv_obj_set_size(item_list, 123, lv_pct(100)); 
@@ -2331,7 +2360,7 @@ static void row_click_event_cb(lv_event_t *e)
         // ---------- 1. 点击的是当前展开的行 → 删除子列表 ----------
         if (current_selected_taskrow_idx == row_i && clicked_list) {
             printf(">>> delete current_list\n");
-            lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
+            lv_delete_layout_1(&setting_sub_container[current_selected_taskrow_idx]);
             cancel_selected_setting_row();
             return;
         }
@@ -2344,7 +2373,7 @@ static void row_click_event_cb(lv_event_t *e)
                 printf(">>> delete old_list\n");
                 // 如果已经可见，滑出并隐藏
                 cancel_selected_setting_row();
-                lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
+                lv_delete_layout_1(&setting_sub_container[current_selected_taskrow_idx]);
                 return;
             }
         }
@@ -2380,9 +2409,9 @@ static void back_event_cb(lv_event_t *e)
         
         //显示子列表时退出，需要删除子列表
         if (setting_sub_container[current_selected_taskrow_idx]){
-            lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
+            lv_delete_layout_1(&setting_sub_container[current_selected_taskrow_idx]);
         }
-        lv_delete_layout(&setting_layout);
+        lv_delete_layout_1(&setting_layout);
 
         if (!bar_layout)
         {
@@ -2615,14 +2644,14 @@ void setting_page_create(int new_bar_idx){
     if (bar_layout)
     {
         // printf("delete bar_layout\n");
-        lv_delete_layout(&bar_layout);
+        lv_delete_layout_1(&bar_layout);
     } 
 
     //bar page -> info page, 未删除 bar_layout
     if (info_layout)
     {
         // printf("delete info_layout\n");
-        lv_delete_layout(&info_layout);
+        lv_delete_layout_1(&info_layout);
     }
 
 }
@@ -2691,7 +2720,7 @@ static void cancel_selected_menu_row(){
 static void delete_callback(lv_timer_t* timer)
 {
 
-    lv_delete_layout(&menu_sub_container[current_selected_menu_idx]);
+    lv_delete_layout_1(&menu_sub_container[current_selected_menu_idx]);
     // 清除父按钮的选中样式
     cancel_selected_menu_row();
 }
@@ -2711,7 +2740,7 @@ static void menu_child_click_cb(lv_event_t *e)
             return;
         }
 
-        int current_selected_sub = menu_items_data[current_selected_menu_idx-1];            // 曾经选中的子项索引
+        int current_selected_sub = menu_items_data_1[current_selected_menu_idx-1];            // 曾经选中的子项索引
         int clicked_sub_idx = (int)(intptr_t)lv_obj_get_user_data(child_btn);               // 当前点击的子项索引
 
         printf("-》》》 row(%d) child list olddata = %d, newdata = %d\n", 
@@ -2719,7 +2748,7 @@ static void menu_child_click_cb(lv_event_t *e)
 
         // // ====== 1. 如果点击已选中子项 → 仅折叠（删除） ======
         if (current_selected_sub == clicked_sub_idx) {
-            lv_delete_layout(&menu_sub_container[current_selected_menu_idx]);
+            lv_delete_layout_1(&menu_sub_container[current_selected_menu_idx]);
             
             // 清除父按钮的选中样式
             cancel_selected_menu_row();
@@ -2749,7 +2778,7 @@ static void menu_child_click_cb(lv_event_t *e)
 
 
         // 持久化到电池数据结构
-        menu_items_data[current_selected_menu_idx - 1] = clicked_sub_idx;
+        menu_items_data_1[current_selected_menu_idx - 1] = clicked_sub_idx;
 
         const int32_t* sub_option_ids = menu_display_rows[current_selected_menu_idx].sub_texts;
         lv_label_set_text(menu_mainlist[current_selected_menu_idx].value_label, GetLanguageString(sub_option_ids[clicked_sub_idx]));
@@ -2780,9 +2809,9 @@ static void menu_back_event_cb(lv_event_t *e)
 
         //显示子列表时退出，需要删除子列表
         if (menu_sub_container[current_selected_menu_idx]){
-            lv_delete_layout(&menu_sub_container[current_selected_menu_idx]);
+            lv_delete_layout_1(&menu_sub_container[current_selected_menu_idx]);
         }
-        lv_delete_layout(&menu_layout);
+        lv_delete_layout_1(&menu_layout);
 
         if (!stanby_page_layout)
         {
@@ -2821,7 +2850,7 @@ static void menu_row_click_event_cb(lv_event_t *e)
 
         // ---------- 1. 点击的是当前展开的行 → 删除子列表 ----------
         if (current_selected_menu_idx == row_i && clicked_list) {
-            lv_delete_layout(&menu_sub_container[current_selected_menu_idx]);
+            lv_delete_layout_1(&menu_sub_container[current_selected_menu_idx]);
             // 清除父按钮的选中样式
             cancel_selected_menu_row();
             return;
@@ -2833,7 +2862,7 @@ static void menu_row_click_event_cb(lv_event_t *e)
             if (old_list && lv_obj_is_valid(old_list)) {
                 // 如果已经可见，滑出并隐藏
                 cancel_selected_menu_row();
-                lv_delete_layout(&menu_sub_container[current_selected_menu_idx]);
+                lv_delete_layout_1(&menu_sub_container[current_selected_menu_idx]);
 
                 // printf("old_list is invalid,  return \n");
                 return;
@@ -2951,25 +2980,50 @@ void menu_page_create(void)
     lv_obj_align(menu_text_cont, LV_ALIGN_TOP_MID, 0, 38);
 
     // 循环创建
-    for (int row_i = 1; row_i < sizeof(menu_display_rows) / sizeof(menu_display_rows[0]); row_i++) {
-        bool is_last = (row_i == MAX_SETTING_ROW_COUNT - 1);
-        menu_mainlist[row_i] = create_setting_row(menu_text_cont, is_last);
-
-        if (row_i == 1)
-        {
-            lv_obj_add_flag(menu_mainlist[row_i].line, LV_OBJ_FLAG_HIDDEN);
-        }
-
-        const int32_t* sub_option_ids = menu_display_rows[row_i].sub_texts;
-        lv_label_set_text(menu_mainlist[row_i].value_label, GetLanguageString(sub_option_ids[menu_items_data[row_i-1]]));
-        
+    for (int row_i = 1; row_i < MAX_SETTING_ROW_COUNT; row_i++) {
+                menu_mainlist[row_i] = create_setting_row(menu_text_cont, false);
         lv_obj_set_user_data(menu_mainlist[row_i].row_cont, (void *)(intptr_t)row_i);
         lv_obj_add_event_cb(menu_mainlist[row_i].row_cont, menu_row_click_event_cb, LV_EVENT_ALL, NULL);
-
 
         // 更新图像、标题
         lv_img_set_src(menu_mainlist[row_i].title_img, menu_display_rows[row_i].main_img);
         lv_label_set_text(menu_mainlist[row_i].title_label, GetLanguageString(menu_display_rows[row_i].main_text));
+
+        if (row_i == 1)
+            lv_obj_add_flag(menu_mainlist[row_i].line, LV_OBJ_FLAG_HIDDEN);
+
+        if (row_i <= 5)
+        {
+            const int32_t* sub_option_ids = menu_display_rows[row_i].sub_texts;
+            lv_label_set_text(menu_mainlist[row_i].value_label, GetLanguageString(sub_option_ids[menu_items_data_1[row_i-1]]));
+
+        }else if (row_i == 8){
+            lv_obj_add_flag(menu_mainlist[row_i].value_img, LV_OBJ_FLAG_HIDDEN); 
+            lv_obj_set_style_margin_right(menu_mainlist[row_i].value_label, 0, 0);
+            lv_label_set_text(menu_mainlist[row_i].value_label, "1.1.1.1");
+            
+        }else{
+            lv_obj_add_flag(menu_mainlist[row_i].value_label, LV_OBJ_FLAG_HIDDEN); 
+        }
+
+        // bool is_last = (row_i == MAX_SETTING_ROW_COUNT - 1);
+        // menu_mainlist[row_i] = create_setting_row(menu_text_cont, is_last);
+
+        // if (row_i == 1)
+        // {
+        //     lv_obj_add_flag(menu_mainlist[row_i].line, LV_OBJ_FLAG_HIDDEN);
+        // }
+
+        // const int32_t* sub_option_ids = menu_display_rows[row_i].sub_texts;
+        // lv_label_set_text(menu_mainlist[row_i].value_label, GetLanguageString(sub_option_ids[menu_items_data_1[row_i-1]]));
+        
+        // lv_obj_set_user_data(menu_mainlist[row_i].row_cont, (void *)(intptr_t)row_i);
+        // lv_obj_add_event_cb(menu_mainlist[row_i].row_cont, menu_row_click_event_cb, LV_EVENT_ALL, NULL);
+
+
+        // // 更新图像、标题
+        // lv_img_set_src(menu_mainlist[row_i].title_img, menu_display_rows[row_i].main_img);
+        // lv_label_set_text(menu_mainlist[row_i].title_label, GetLanguageString(menu_display_rows[row_i].main_text));
     }
 
 
@@ -2995,11 +3049,11 @@ static void destroy_info_chart(int batt_idx) {
     // 直接判断指针，不再依赖容易出错的标志位
     if (info_chart_timer != NULL) {
         printf(">>> battI(%d) lv_timer_del\n", batt_idx);
-        
+        chart_timer_data_t *data = (chart_timer_data_t *)lv_timer_get_user_data(info_chart_timer);
         // 释放定时器绑定的 user_data 内存（防止内存泄漏）
-        if (info_chart_timer->user_data != NULL) {
-            lv_free(info_chart_timer->user_data);
-            info_chart_timer->user_data = NULL;
+        if (data != NULL) {
+            lv_free(data);
+            data = NULL;
         }
         
         lv_timer_del(info_chart_timer);
@@ -3031,7 +3085,8 @@ static void update_chart_color(lv_obj_t* chart, lv_color_t new_color){
 static void chart_timer_cb(lv_timer_t* timer) {
 
     // 从 timer->user_data 中取出你的结构体指针
-    chart_timer_data_t *data = (chart_timer_data_t *)timer->user_data;
+    // chart_timer_data_t *data = (chart_timer_data_t *)timer->user_data;
+    chart_timer_data_t *data = (chart_timer_data_t *)lv_timer_get_user_data(timer);
     if (data == NULL){
         lv_timer_del(info_chart_timer); // 防御性清理
         printf(">>> Invalid chart object!\n");
@@ -3070,8 +3125,9 @@ static void manage_chart_timer(int battI) {
     // 1. 如果已有定时器在运行，先安全销毁（lv_timer_del 会自动处理 user_data 的释放逻辑，如果配置了的话，或者我们手动释放）
     if (info_chart_timer != NULL) {
         // 释放之前定时器绑定的内存
-        if (info_chart_timer->user_data != NULL) {
-            lv_free(info_chart_timer->user_data);
+        chart_timer_data_t *old = (chart_timer_data_t *)lv_timer_get_user_data(info_chart_timer);
+        if (old != NULL) {
+            lv_free(old);
         }
         lv_timer_del(info_chart_timer);
         info_chart_timer = NULL;
@@ -3125,8 +3181,130 @@ static void chart_to_screen(lv_obj_t *chart, int32_t x_idx, int32_t y_val, lv_po
     out->y = chart_area.y1 + h - ((y_val - y_min) * h) / (y_max - y_min);
 }
 
+// /**
+// * @brief 嵌入式图表绘制事件(LVGL 9.3.0)
+// */
+// static void chart_draw_event_cb(lv_event_t * e)
+// {
+//     lv_obj_t *chart = lv_event_get_target(e);
+//     lv_layer_t *layer = lv_event_get_layer(e);
+    
+//     /* 获取图表坐标 */
+//     lv_area_t chart_area;
+//     lv_obj_get_coords(chart, &chart_area);
+    
+//     /* 获取数据系列 */
+//     lv_chart_series_t *ser = lv_chart_get_series_next(chart, NULL);
+//     if (!ser) return;
+    
+//     /* 获取数据数组（适用于 lv_chart_set_ext_y_array 绑定的情况） */
+//     int32_t *data = lv_chart_get_y_array(chart, ser);
+//     if (!data) return;
+    
+//     uint16_t point_cnt = lv_chart_get_point_count(chart);
+//     if (point_cnt < 2) return;
+    
+//     /* 获取Y轴范围 */
+//     int32_t y_min = chart_y_min;
+//     int32_t y_max = chart_y_max;
+//     if (y_max == y_min) return;
+    
+//     /* 获取线条颜色 */
+//     lv_color_t ser_color = lv_chart_get_series_color(chart, ser);
+    
+//     /* ---- 使用 lv_draw_triangle + lv_draw_rect 替代 lv_draw_polygon ---- */
+//     /* 缓存上一个有效点的坐标 */
+//     lv_point_precise_t prev_point;
+//     bool has_prev = false;
+    
+//     for (int i = 0; i < point_cnt; i++) {
+//         int32_t val = data[i];
+//         /**********************
+//          * 实现： 初始数据为 0 时，不绘制曲线(以具体库为准,不同 lvgl 库所用的图表文件可能不一样)
+//          * lv_chart.c 文件修改 static void draw_series_line(lv_obj_t * obj, lv_layer_t * layer)
+//          * for(i = 0; i < chart->point_cnt; i++) { ... 
+//          *          if(ser->y_points[p_act] == LV_CHART_POINT_NONE) {
+//                         p_y = LV_DRAW_LINE_POINT_NONE;
+//                     }
+//                     else if (ser->y_points[p_act] == INT32_MIN)         //新增
+//                     {
+//                         p_y = INT32_MIN;
+//                     }   
+//                     else {
+//                         int32_t v = ser->y_points[p_act];
+//                         int32_t min_v = chart->ymin[ser->y_axis_sec];
+//                         int32_t max_v = chart->ymax[ser->y_axis_sec];
+//                         p_y = (int32_t)lv_map(v, min_v, max_v, y_ofs + h, y_ofs);
+//                     }
+//             ...
+//         **********************/
+//         /* 跳过无效数据（INT32_MIN 表示无数据） */
+//         if (val == INT32_MIN || val < y_min || val > y_max || val == 0) {
+//             has_prev = false;
+//             continue;
+//         }
+        
+//         /* 将数据值转换为屏幕坐标 */
+//         lv_point_precise_t current_point;
+//         chart_to_screen(chart, i, val, &current_point);
+        
+//         if (has_prev) {
+//             /* 1. 准备三角形绘制描述符 */
+//             lv_draw_triangle_dsc_t tri_dsc;
+//             lv_draw_triangle_dsc_init(&tri_dsc);
+            
+//             /* 设置三个顶点坐标 */
+//             tri_dsc.p[0] = prev_point;
+//             tri_dsc.p[1] = current_point;
+//             /* 第三个点取较低点的垂直投影 */
+//             if (prev_point.y > current_point.y) {
+//                 tri_dsc.p[2].x = prev_point.x;
+//                 tri_dsc.p[2].y = prev_point.y;
+//             } else {
+//                 tri_dsc.p[2].x = current_point.x;
+//                 tri_dsc.p[2].y = current_point.y;
+//             }
+//             tri_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+            
+//             /* 设置填充属性 */
+//             tri_dsc.bg_grad.stops[0].color = ser_color;
+//             tri_dsc.bg_grad.stops[0].opa = 100;//(lv_opa_t)(255 - fract_upper);
+//             tri_dsc.bg_grad.stops[0].frac = 255;//0;
+//             tri_dsc.bg_grad.stops[1].color = ser_color;
+//             tri_dsc.bg_grad.stops[1].opa = 100;//(lv_opa_t)(255 - fract_lower);
+//             tri_dsc.bg_grad.stops[1].frac = 255;
+            
+//             /* 2. 绘制三角形 */
+//             lv_draw_triangle(layer, &tri_dsc);
+            
+//             /* 3. 矩形部分（使用独立描述符） */
+//             lv_draw_rect_dsc_t rect_dsc;
+//             lv_draw_rect_dsc_init(&rect_dsc);
+//             rect_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+//             rect_dsc.bg_grad.stops[0].color = ser_color;
+//             rect_dsc.bg_grad.stops[0].frac = 255;//0;
+//             rect_dsc.bg_grad.stops[0].opa = 100;//(lv_opa_t)(255 - fract_lower);
+//             rect_dsc.bg_grad.stops[1].color = ser_color;
+//             rect_dsc.bg_grad.stops[1].frac = 255;
+//             rect_dsc.bg_grad.stops[1].opa = 100;//0;
+            
+//             lv_area_t rect_area;
+//             rect_area.x1 = LV_MIN(prev_point.x, current_point.x);
+//             rect_area.x2 = LV_MAX(prev_point.x, current_point.x);
+//             rect_area.y1 = LV_MAX(prev_point.y, current_point.y);
+//             rect_area.y2 = chart_area.y2;
+            
+//             lv_draw_rect(layer, &rect_dsc, &rect_area);
+//         }
+        
+//         prev_point = current_point;
+//         has_prev = true;
+//     }
+
+// }
+
 /**
-* @brief 嵌入式图表绘制事件
+* @brief 嵌入式图表绘制事件(LVGL 9.5.0)
 */
 static void chart_draw_event_cb(lv_event_t * e)
 {
@@ -3208,15 +3386,15 @@ static void chart_draw_event_cb(lv_event_t * e)
                 tri_dsc.p[2].x = current_point.x;
                 tri_dsc.p[2].y = current_point.y;
             }
-            tri_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+            tri_dsc.grad.dir = LV_GRAD_DIR_VER;
             
             /* 设置填充属性 */
-            tri_dsc.bg_grad.stops[0].color = ser_color;
-            tri_dsc.bg_grad.stops[0].opa = 100;//(lv_opa_t)(255 - fract_upper);
-            tri_dsc.bg_grad.stops[0].frac = 255;//0;
-            tri_dsc.bg_grad.stops[1].color = ser_color;
-            tri_dsc.bg_grad.stops[1].opa = 100;//(lv_opa_t)(255 - fract_lower);
-            tri_dsc.bg_grad.stops[1].frac = 255;
+            tri_dsc.grad.stops[0].color = ser_color;
+            tri_dsc.grad.stops[0].opa = 100;//(lv_opa_t)(255 - fract_upper);
+            tri_dsc.grad.stops[0].frac = 255;//0;
+            tri_dsc.grad.stops[1].color = ser_color;
+            tri_dsc.grad.stops[1].opa = 100;//(lv_opa_t)(255 - fract_lower);
+            tri_dsc.grad.stops[1].frac = 255;
             
             /* 2. 绘制三角形 */
             lv_draw_triangle(layer, &tri_dsc);
@@ -3246,7 +3424,6 @@ static void chart_draw_event_cb(lv_event_t * e)
     }
 
 }
-
 /**
 * @brief 创建嵌入式图表
 * @param parent 图表父级
@@ -3289,8 +3466,67 @@ lv_obj_t* embedded_chart_create(lv_obj_t* parent, int chart_max_h, int chart_max
     return line_chart;
 }
 
+// /**
+// * @brief 静态图表渐变阴影绘制事件 (LVGL 9.3.0)
+// */
+// static void add_faded_area(lv_event_t * e)
+// {
+//     lv_obj_t * obj = lv_event_get_target(e);
+//     lv_area_t coords;
+//     lv_obj_get_coords(obj, &coords);
+
+//     lv_draw_task_t * draw_task = lv_event_get_draw_task(e);
+//     lv_draw_dsc_base_t * base_dsc = lv_draw_task_get_draw_dsc(draw_task);
+
+//     const lv_chart_series_t * ser = lv_chart_get_series_next(obj, NULL);
+//     lv_color_t ser_color = lv_chart_get_series_color(obj, ser);
+
+//     /*Draw a triangle below the line witch some opacity gradient*/
+//     lv_draw_line_dsc_t * draw_line_dsc = lv_draw_task_get_draw_dsc(draw_task);
+//     lv_draw_triangle_dsc_t tri_dsc;
+
+//     lv_draw_triangle_dsc_init(&tri_dsc);
+//     tri_dsc.p[0].x = draw_line_dsc->p1.x;
+//     tri_dsc.p[0].y = draw_line_dsc->p1.y;
+//     tri_dsc.p[1].x = draw_line_dsc->p2.x;
+//     tri_dsc.p[1].y = draw_line_dsc->p2.y;
+//     tri_dsc.p[2].x = draw_line_dsc->p1.y < draw_line_dsc->p2.y ? draw_line_dsc->p1.x : draw_line_dsc->p2.x;
+//     tri_dsc.p[2].y = LV_MAX(draw_line_dsc->p1.y, draw_line_dsc->p2.y);
+//     tri_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+
+//     int32_t full_h = lv_obj_get_height(obj);
+//     int32_t fract_uppter = (int32_t)(LV_MIN(draw_line_dsc->p1.y, draw_line_dsc->p2.y) - coords.y1) * 255 / full_h;
+//     int32_t fract_lower = (int32_t)(LV_MAX(draw_line_dsc->p1.y, draw_line_dsc->p2.y) - coords.y1) * 255 / full_h;
+//     tri_dsc.bg_grad.stops[0].color = ser_color;
+//     tri_dsc.bg_grad.stops[0].opa = 255 - fract_uppter;
+//     tri_dsc.bg_grad.stops[0].frac = 0;
+//     tri_dsc.bg_grad.stops[1].color = ser_color;
+//     tri_dsc.bg_grad.stops[1].opa = 255 - fract_lower;
+//     tri_dsc.bg_grad.stops[1].frac = 255;
+
+//     lv_draw_triangle(base_dsc->layer, &tri_dsc);
+
+//     /*Draw rectangle below the triangle*/
+//     lv_draw_rect_dsc_t rect_dsc;
+//     lv_draw_rect_dsc_init(&rect_dsc);
+//     rect_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+//     rect_dsc.bg_grad.stops[0].color = ser_color;
+//     rect_dsc.bg_grad.stops[0].frac = 0;
+//     rect_dsc.bg_grad.stops[0].opa = 255 - fract_lower;
+//     rect_dsc.bg_grad.stops[1].color = ser_color;
+//     rect_dsc.bg_grad.stops[1].frac = 255;
+//     rect_dsc.bg_grad.stops[1].opa = 0;
+
+//     lv_area_t rect_area;
+//     rect_area.x1 = (int32_t)draw_line_dsc->p1.x;
+//     rect_area.x2 = (int32_t)draw_line_dsc->p2.x - 1;
+//     rect_area.y1 = (int32_t)LV_MAX(draw_line_dsc->p1.y, draw_line_dsc->p2.y) - 1;
+//     rect_area.y2 = (int32_t)coords.y2;
+//     lv_draw_rect(base_dsc->layer, &rect_dsc, &rect_area);
+// }
+
 /**
-* @brief 静态图表渐变阴影绘制事件
+* @brief 静态图表渐变阴影绘制事件 (LVGL 9.5.0)
 */
 static void add_faded_area(lv_event_t * e)
 {
@@ -3315,17 +3551,17 @@ static void add_faded_area(lv_event_t * e)
     tri_dsc.p[1].y = draw_line_dsc->p2.y;
     tri_dsc.p[2].x = draw_line_dsc->p1.y < draw_line_dsc->p2.y ? draw_line_dsc->p1.x : draw_line_dsc->p2.x;
     tri_dsc.p[2].y = LV_MAX(draw_line_dsc->p1.y, draw_line_dsc->p2.y);
-    tri_dsc.bg_grad.dir = LV_GRAD_DIR_VER;
+    tri_dsc.grad.dir = LV_GRAD_DIR_VER;
 
     int32_t full_h = lv_obj_get_height(obj);
     int32_t fract_uppter = (int32_t)(LV_MIN(draw_line_dsc->p1.y, draw_line_dsc->p2.y) - coords.y1) * 255 / full_h;
     int32_t fract_lower = (int32_t)(LV_MAX(draw_line_dsc->p1.y, draw_line_dsc->p2.y) - coords.y1) * 255 / full_h;
-    tri_dsc.bg_grad.stops[0].color = ser_color;
-    tri_dsc.bg_grad.stops[0].opa = 255 - fract_uppter;
-    tri_dsc.bg_grad.stops[0].frac = 0;
-    tri_dsc.bg_grad.stops[1].color = ser_color;
-    tri_dsc.bg_grad.stops[1].opa = 255 - fract_lower;
-    tri_dsc.bg_grad.stops[1].frac = 255;
+    tri_dsc.grad.stops[0].color = ser_color;
+    tri_dsc.grad.stops[0].opa = 255 - fract_uppter;
+    tri_dsc.grad.stops[0].frac = 0;
+    tri_dsc.grad.stops[1].color = ser_color;
+    tri_dsc.grad.stops[1].opa = 255 - fract_lower;
+    tri_dsc.grad.stops[1].frac = 255;
 
     lv_draw_triangle(base_dsc->layer, &tri_dsc);
 
@@ -3670,7 +3906,7 @@ void bar_cont_click_event_cb(lv_event_t* e)
                 
         //         if (bar_layout)
         //         {
-        //             lv_delete_layout(&bar_layout);
+        //             lv_delete_layout_1(&bar_layout);
         //         } 
                 
         //         if (!stanby_page_layout)
@@ -3909,7 +4145,7 @@ static void bar_page_create(){
 
         item.workstatus_img = lv_image_create(icon_bg);
         lv_obj_set_size(item.workstatus_img, 30, 30);
-        lv_image_set_src(item.workstatus_img, &img_small_none);
+        lv_image_set_src(item.workstatus_img, &img_bar_none);
         lv_obj_set_style_image_recolor_opa(item.workstatus_img, LV_OPA_COVER, 0);
         lv_obj_center(item.workstatus_img);
 
@@ -4113,7 +4349,7 @@ static void update_stanby_batt_workstatus(int batt_comp_idx, int bar_idx)
 
     if (b.workstatus_img) 
     {
-        lv_image_set_src(b.workstatus_img, data->BatteryLoad == 0 ? &img_small_none : get_stanbybatt_workstatus_img(newvalue));
+        lv_image_set_src(b.workstatus_img, data->BatteryLoad == 0 ? &img_bar_none : get_stanbybatt_workstatus_img(newvalue));
         // if (data->value_percent >= 100)
         //     lv_image_set_src(b.workstatus_img, &img_small_done);
         // else    
@@ -4213,7 +4449,7 @@ static void update_batt_com_layout(int batt_com_idx)
 
         item.workstatus_img = lv_image_create(icon_bg);
         lv_obj_set_size(item.workstatus_img, 26, 30);
-        lv_image_set_src(item.workstatus_img, &img_small_none);
+        lv_image_set_src(item.workstatus_img, &img_bar_none);
         lv_obj_set_style_image_recolor_opa(item.workstatus_img, LV_OPA_COVER, 0);
         lv_obj_center(item.workstatus_img);
 
@@ -4258,7 +4494,7 @@ static void bottom_btn_event(lv_event_t* e) {
 
     if (bottom_btn_idx == 3)
     {
-        lv_delete_layout(&stanby_page_layout);
+        lv_delete_layout_1(&stanby_page_layout);
 
         current_selected_menu_idx = 0;
         menu_page_create();
@@ -4291,7 +4527,7 @@ static void show_bar_event(lv_event_t* e) {
 
     current_selected_batt_comp_idx = batt_com_idx;
 
-    lv_delete_layout(&stanby_page_layout);
+    lv_delete_layout_1(&stanby_page_layout);
     if (!bar_layout)
     {
         current_selected_bar_idx = -1;
@@ -4392,14 +4628,14 @@ void stanby_page_create(void){
     lv_obj_set_style_radius(bottom_objs[0], 5, 0);
 
     lv_obj_t *wifi_icon = lv_image_create(bottom_objs[0]);  
-    lv_image_set_src(wifi_icon, &img_wifi);
+    lv_image_set_src(wifi_icon, &img_play);
     lv_obj_add_style(wifi_icon, &style_img_selected, LV_STATE_CHECKED);
     lv_obj_set_style_image_recolor_opa(wifi_icon, LV_OPA_COVER, 0);
     lv_obj_set_style_image_recolor(wifi_icon, COLOR_4D4D4D, 0);
     lv_obj_align(wifi_icon, LV_ALIGN_CENTER, -10, 0);
 
     lv_obj_t *mobile_connection_icon = lv_image_create(bottom_objs[0]);  
-    lv_image_set_src(mobile_connection_icon, &img_mobile_con);
+    lv_image_set_src(mobile_connection_icon, &img_play);
     lv_obj_add_style(mobile_connection_icon, &style_img_selected, LV_STATE_CHECKED);
     lv_obj_set_style_image_recolor_opa(mobile_connection_icon, LV_OPA_COVER, 0);
     lv_obj_set_style_image_recolor(mobile_connection_icon, COLOR_4D4D4D, 0);
@@ -4522,7 +4758,7 @@ void init_data()
 {
     //初始菜单值
     static const int32_t init_value[5] = {0, 1, 0, 0, 0};
-    lv_memcpy(menu_items_data, init_value, sizeof(menu_items_data));
+    lv_memcpy(menu_items_data_1, init_value, sizeof(menu_items_data_1));
 
 
     //初始化电池仓布局
@@ -4660,7 +4896,7 @@ static void start_bar_close_anim(void)
         return;
     }
 
-    lv_delete_layout(&bar_layout);
+    lv_delete_layout_1(&bar_layout);
     if (!stanby_page_layout)
     {
         current_selected_batt_comp_idx = 0;
@@ -4673,7 +4909,7 @@ static void start_bar_close_anim(void)
     //     bar_layout = NULL;
     //     return;
     // }
-    // lv_delete_layout(&bar_layout);
+    // lv_delete_layout_1(&bar_layout);
     // lv_obj_t* mask1 = lv_obj_get_child(stanby_page_layout, -1);
     // lv_obj_add_flag(mask1, LV_OBJ_FLAG_HIDDEN);
 
@@ -4886,12 +5122,12 @@ static void UI_Data_Updata(lv_timer_t * timer)
             int battI = GET_BATT_INDEX(i,j);
             if(g_batt_data[battI].BatteryLoad && g_batt_data[battI].chg_setting)
             {
-                lv_delete_layout(&stanby_page_layout);
-                lv_delete_layout(&bar_layout);
+                lv_delete_layout_1(&stanby_page_layout);
+                lv_delete_layout_1(&bar_layout);
                 if(info_layout)
                 {
                     destroy_info_chart(GET_BATT_INDEX(current_selected_batt_comp_idx,current_selected_bar_idx));
-                    lv_delete_layout(&info_layout);
+                    lv_delete_layout_1(&info_layout);
                 }
                 
                 if(!setting_layout)
@@ -4908,7 +5144,7 @@ static void UI_Data_Updata(lv_timer_t * timer)
                     {
                         if(!g_batt_data[GET_BATT_INDEX(current_selected_batt_comp_idx,current_selected_bar_idx)].BatteryLoad)
                         {
-                            lv_delete_layout(&setting_layout);
+                            lv_delete_layout_1(&setting_layout);
                             current_selected_batt_comp_idx = i;
                             current_selected_bar_idx = j;
                             current_selected_taskrow_idx = 0;
@@ -4934,7 +5170,7 @@ static void UI_Data_Updata(lv_timer_t * timer)
     //     {
     //         if (bar_layout)
     //         {
-    //             lv_delete_layout(&bar_layout);
+    //             lv_delete_layout_1(&bar_layout);
     //         } 
             
     //         if (!stanby_page_layout)

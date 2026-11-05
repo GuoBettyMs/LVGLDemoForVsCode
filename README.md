@@ -248,3 +248,9 @@ The project can use **SDL** but it can be easily relaced by any other built-in L
   }
 }
 路径根据实际安装的编译器调整（通常 /usr/bin/clang 是 Apple Clang 的位置）。
+
+## LVGL 9.3.0 已升级到 LVGL 9.5.0
+如果升级后想回滚
+cd /Users/user/Desktop/Test/Github/LVGLForVSCode_Simulator_v9
+rm -rf lvgl
+mv lvgl-9.3.0-bak lvgl
