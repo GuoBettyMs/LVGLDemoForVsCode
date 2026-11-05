@@ -1,0 +1,781 @@
+/**
+* @file    page_main_v3.c
+* @brief   
+*
+*/
+
+#include "ChartProcess.h"
+#include "../n8evo/User_gpio.h"
+#include "menu_panel.h"
+#include "info_panel.h"
+#include "task_panel.h"
+#include "ui_charger.h"
+#include "page_main_v3.h"
+#include "../../assets/font/font_defines.h"
+#include "assets/img/image_defines.h"
+// #include "freertos/FreeRTOS.h"
+// #include "freertos/task.h"
+#include <stdio.h>
+
+
+
+typedef struct {
+    const lv_image_dsc_t* main_img;         // 图像指针
+    const lv_image_dsc_t* selected_img;     // 图像指针
+    int32_t main_text;                      // 主项文本ID
+    int32_t selected_text;                  // 主项文本ID
+} menu_tab_display_t;  
+
+static const menu_tab_display_t menu_tab_btns[TAB_COUNT] = 
+{
+    {&img_no_sound, &img_sound, STR_SOUND, STR_SOUND},
+    {&img_home_lock, &img_home_unlock, STR_LOCK, STR_UNLOCK},
+    {&img_pause, &img_start, STR_PAUSE, STR_START},
+    {&img_menu_setting, &img_menu_setting, STR_SYS_SETING, STR_SYS_SETING}
+};
+
+batt_com_cfg_t com_panel_cfg = {
+    .layouts = {LAYOUT_VER, LAYOUT_HOR, LAYOUT_VER, LAYOUT_VER},
+    .selected = 0,
+    .current_batt_idx = 0,
+    .menu_tab_datas = {0, 0, 0}                 
+};
+ui_data_t g_ui_data = {
+    .slave_device_count = 2
+};
+
+int32_t menu_items_data[5] = {0,0,0,0,0};       //0-音量(0低1中2高);1-背光(0关1低2中3高);2-容量限制(0关1开);3-激活充电(0关1开);4-语言(0英1简体2繁体3日语4德语5法6西班牙7俄)
+
+
+static lv_obj_t *menu_tab_mask;
+static lv_obj_t *menu_tab_bg;
+static lv_obj_t *menu_tab_icon[TAB_COUNT];
+static lv_obj_t *menu_tab_label[TAB_COUNT];
+static lv_obj_t *menu_panel;
+static lv_obj_t *info_panel;
+static lv_obj_t *batt_panel;
+static lv_obj_t *task_panel;
+static lv_style_t bg_style;
+batt_data_t g_batt_data[MAX_BATT_TOTAL_COUNT];
+
+/* ------------------------------------------------------------------ */
+/* helpers                                                          */
+/* ------------------------------------------------------------------ */
+
+
+/**
+ * @brief 设置进度条颜色
+ * @param value 当前工作状态
+ */
+lv_color_t get_batt_task_color(int32_t value){
+    switch (value) {
+        case ttCharge: return COLOR_FF6600; // 充电中
+        case ttDischarge: return COLOR_FF5599; // 放电
+        case ttStorage: return COLOR_5555FF; // 存储
+        case ttCycle: return COLOR_00B7E5;// 循环
+        case ttAnalysis: return COLOR_9955FF; // 分析
+        case ttActivate: return COLOR_37C8AB; // 激活
+        case ttDestroy: return COLOR_FF5555; // 损坏
+        default: return COLOR_808080; // 待机或未知状态
+    }
+}
+
+/**
+ * @brief 获取任务条件
+ * @param eBatteryType_t 电池类型
+ */
+const int32_t* get_task_setting(eBatteryType_t batt_type)
+{
+    switch (batt_type)
+    {
+    case btAuto:
+        return task_value[1];
+    case btNiMHCd:
+        return task_value[2];
+    default:
+        return task_value[0];
+    }
+}
+
+
+void lv_delete_layout(lv_obj_t **layout)
+{
+    if(*layout != NULL)
+    {
+        lv_obj_delete(*layout);
+        *layout = NULL;
+    }
+}
+
+
+
+lv_style_t* get_bg_style(void)
+{
+    return &bg_style; // 返回样式地址给外部
+}
+static void init_style(){
+    lv_style_init(&bg_style);
+    lv_style_set_bg_color(&bg_style, lv_color_hex(0x000000));
+    lv_style_set_border_opa(&bg_style, LV_OPA_TRANSP); //边框透明
+    lv_style_set_border_width(&bg_style,0);
+    lv_style_set_radius(&bg_style, 0);//圆角为0
+    lv_style_set_pad_all(&bg_style, 0);//内边距为0
+    lv_style_set_margin_all(&bg_style, 0);
+}
+
+
+/* ------------------------------------------------------------------ */
+/* data                                                          */
+/* ------------------------------------------------------------------ */
+
+
+static void reset_line_chart_data(int battI)
+{
+    if (battI < 0 || battI >= MAX_BATT_TOTAL_COUNT) return;
+    for(int i =0;i<sizeof(g_batt_data[battI].line_chart_data)/sizeof(g_batt_data[battI].line_chart_data[0]);i++)
+    {
+        g_batt_data[battI].line_chart_data[i] = INT32_MIN;
+    }
+}
+
+
+static void init_data()
+{
+    batt_data_t data0 = {
+        .TaskState = tsActivateChging,
+        .BatteryLoad = 1,
+        .work_status = ttCharge,
+        .batt_type = btLiHv,
+        .value_percent = 59,
+        .value_mah = 999,       
+        .value_Ohms = 56,
+        .value_tempc = 45,
+        .value_tempf = 100,
+        .value_mWh = 999,
+        .vol_mv = 4200,
+        .cur_ma = 1010,
+        .time_s = 3665, 
+    };
+    g_batt_data[0] = data0;
+
+    // batt_data_t data1 = {
+    //     .TaskState = tsActivateChging,
+    //     .BatteryLoad = 1,
+    //     .work_status = ttCycle,
+    //     .batt_type = btLiHv,
+    //     .value_percent = 50,
+    //     .value_mah = 999,       
+    //     .value_Ohms = 56,
+    //     .value_tempc = 45,
+    //     .value_tempf = 100,
+    //     .value_mWh = 999,
+    //     .vol_mv = 4200,
+    //     .cur_ma = 1010,
+    //     .time_s = 3665, 
+    // };
+    // g_batt_data[1] = data1;
+
+    batt_data_t data2 = {
+        .TaskState = tsStandby,
+        .BatteryLoad = 1,
+        .work_status = 3,
+        .batt_type = 2,
+        .value_percent = 110,
+        .value_mah = 999,       
+        .value_Ohms = 56,
+        .value_tempc = 45,
+        .value_tempf = 100,
+        .value_mWh = 999,
+        .vol_mv = 4200,
+        .cur_ma = 1010,
+        .time_s = 3665, 
+    };
+    g_batt_data[2] = data2;
+
+    
+    // batt_data_t data3 = {
+    //     .TaskState = 1,
+    //     .BatteryLoad = 1,
+    //     .work_status = 3,
+    //     .batt_type = 5,
+    //     .value_percent = 100,
+    //     .value_mah = 999,       
+    //     .value_Ohms = 56,
+    //     .value_tempc = 45,
+    //     .value_tempf = 100,
+    //     .value_mWh = 999,
+    //     .vol_mv = 4200,
+    //     .cur_ma = 1010,
+    //     .time_s = 3665, 
+    // };
+    // g_batt_data[3] = data3;
+
+    batt_data_t data10 = {
+        .TaskState = tsActivateChging,
+        .BatteryLoad = 1,
+        .work_status = ttCycle,
+        .batt_type = btLiFe,
+        .value_percent = 110,
+        .value_mah = 999,       
+        .value_Ohms = 56,
+        .value_tempc = 45,
+        .value_tempf = 100,
+        .value_mWh = 999,
+        .vol_mv = 4200,
+        .cur_ma = 1010,
+        .time_s = 3665, 
+    };
+    g_batt_data[10] = data10;
+
+    // batt_data_t data11 = {
+    //     .TaskState = 1,
+    //     .BatteryLoad = 1,
+    //     .work_status = 3,
+    //     .batt_type = 4,
+    //     .value_percent = 110,
+    //     .value_mah = 999,       
+    //     .value_Ohms = 56,
+    //     .value_tempc = 45,
+    //     .value_tempf = 100,
+    //     .value_mWh = 999,
+    //     .vol_mv = 4200,
+    //     .cur_ma = 1010,
+    //     .time_s = 3665, 
+    // };
+    // g_batt_data[11] = data11;
+
+}
+
+
+/* ------------------------------------------------------------------ */
+/* menu  tab                                                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * @brief 更改图像与文本
+ * @param tab_idx 菜单栏索引
+ */
+static void update_tab_img_text(int tab_idx)
+{
+    if (tab_idx > TAB_COUNT - 1) return;
+    lv_image_dsc_t* new_img = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? menu_tab_btns[tab_idx].main_img : menu_tab_btns[tab_idx].selected_img;
+    int32_t new_text = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? menu_tab_btns[tab_idx].main_text : menu_tab_btns[tab_idx].selected_text;
+    if (menu_tab_icon[tab_idx])   lv_image_set_src(menu_tab_icon[tab_idx],new_img);
+    if (menu_tab_label[tab_idx])  lv_label_set_text(menu_tab_label[tab_idx], GetLanguageString(new_text));
+
+    // if ( GetCurrentLanguage() == LANGUAGE_GER || GetCurrentLanguage() == LANGUAGE_FRE){
+    //     if ((tab_idx == TAB_SCREEN && com_panel_cfg.menu_tab_datas[TAB_SCREEN] == 0) 
+    //     || (tab_idx == TAB_PLAY && com_panel_cfg.menu_tab_datas[TAB_PLAY] == 1) || tab_idx == TAB_MENU)
+    //     {
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], -10, 0);
+    //     }else{
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], 0, 0);
+    //     }
+    // }
+
+    // if ( GetCurrentLanguage() == LANGUAGE_SPA){
+    //     if ((tab_idx == TAB_SCREEN && com_panel_cfg.menu_tab_datas[TAB_SCREEN] == 0) || tab_idx == TAB_MENU)
+    //     {
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], -10, 0);
+    //     }else{
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], 0, 0);
+    //     }
+    // }
+
+    // if ( GetCurrentLanguage() == LANGUAGE_RUS){
+    //     if ((tab_idx == TAB_PLAY && com_panel_cfg.menu_tab_datas[TAB_PLAY] == 1) || tab_idx == TAB_SCREEN)
+    //     {
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], -10, 0);
+    //     }else{
+    //         lv_obj_set_style_translate_y(menu_tab_label[tab_idx], 0, 0);
+    //     }
+    // }    
+
+}
+
+/**
+ * @brief 更改图像与文本的背景色
+ * @param item     整体对象
+ * @param menu_idx 菜单栏索引
+ */
+static void update_tab_color(lv_obj_t *item, int menu_idx)
+{
+    if (com_panel_cfg.menu_tab_datas[TAB_SCREEN] == 1) 
+    {
+        if (menu_idx != TAB_SCREEN)
+            lv_obj_remove_flag(item, LV_OBJ_FLAG_CLICKABLE);
+
+        lv_color_t  special =  menu_idx != TAB_SCREEN ? COLOR_999999 : COLOR_FFFFFF;
+        lv_obj_set_style_image_recolor(menu_tab_icon[menu_idx], special, 0);
+        lv_obj_set_style_text_color(menu_tab_label[menu_idx], special, 0);
+
+        // if (menu_idx == TAB_MENU)
+        //     lv_obj_set_style_border_color(lv_obj_get_child(menu_tab_bg, TAB_MENU), COLOR_999999, 0);
+        
+        if (menu_idx == TAB_SCREEN)
+            lv_obj_set_style_bg_color(item, COLOR_FF0000, 0);
+
+    }else{
+        if (menu_idx != TAB_SCREEN)
+            lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
+
+        lv_obj_set_style_image_recolor(menu_tab_icon[menu_idx], COLOR_000000, 0);
+        lv_obj_set_style_text_color(menu_tab_label[menu_idx], COLOR_000000, 0);
+
+        // if (menu_idx == TAB_MENU)
+        //     lv_obj_set_style_border_color(lv_obj_get_child(menu_tab_bg, TAB_MENU), COLOR_000000, 0);
+
+        if (menu_idx == TAB_SCREEN)
+            lv_obj_set_style_bg_color(item, COLOR_FFFFFF, 0);
+
+    }   
+}
+
+
+static void menu_tab_click_cb(lv_event_t *e)
+{
+    lv_obj_t* current_obj = lv_event_get_target(e);
+    int tab_idx = (int)(intptr_t)lv_obj_get_user_data(current_obj);
+    lv_event_code_t code = lv_event_get_code(e);
+    // printf("-》》》 tab_idx=%d %d %d\n", tab_idx, menu_tab_datas[TAB_SCREEN], code);
+    
+    if (code == LV_EVENT_LONG_PRESSED && tab_idx == TAB_SCREEN)
+    {
+        //保存数据
+        com_panel_cfg.menu_tab_datas[tab_idx] = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? 1 : 0;
+        
+        update_tab_img_text(tab_idx);
+        for (int menu_idx=0; menu_idx<TAB_COUNT; menu_idx++)
+        {
+            lv_obj_t* item = lv_obj_get_child(menu_tab_bg, menu_idx);
+            update_tab_color(item, menu_idx);
+        }
+    }
+    else if (code == LV_EVENT_CLICKED && tab_idx != TAB_SCREEN && tab_idx != TAB_MENU )
+    {
+        //保存数据
+        com_panel_cfg.menu_tab_datas[tab_idx] = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? 1 : 0;
+
+        update_tab_img_text(tab_idx);
+        
+    }else if (code == LV_EVENT_RELEASED && tab_idx == TAB_MENU )
+    {
+        // printf("switch menu panel \n");
+        
+        if (menu_tab_mask)
+        {
+            lv_obj_del(menu_tab_mask);
+            menu_tab_mask = NULL;
+
+            menu_tab_bg = NULL;
+            for (int i = 0; i < TAB_COUNT; i++) {
+                menu_tab_icon[i]  = NULL;
+                menu_tab_label[i] = NULL;
+            }
+        }
+
+        if (batt_panel)
+        {
+            lv_obj_del(batt_panel);
+            batt_panel = NULL;
+        }
+
+        menu_items_data[4] = GetCurrentLanguage();
+        menu_panel = menu_panel_create(NULL);
+        
+    }
+
+}
+
+
+static void close_menu_tab_cb(lv_event_t *e)
+{
+    printf("close tab\n");
+    lv_obj_del(menu_tab_mask);
+    menu_tab_mask = NULL;
+}
+
+
+
+/* ------------------------------------------------------------------ */
+/* build panel                                                          */
+/* ------------------------------------------------------------------ */
+
+
+void build_menu_tab_cb(void)
+{
+    menu_tab_mask = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(menu_tab_mask, lv_pct(100), lv_pct(100));
+    lv_obj_add_style(menu_tab_mask, get_bg_style(), 0);
+    lv_obj_set_style_bg_color(menu_tab_mask, COLOR_CLEAR, 0);
+    lv_obj_set_style_bg_opa(menu_tab_mask, LV_OPA_TRANSP, 0);
+    lv_obj_clear_flag(menu_tab_mask, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(menu_tab_mask, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_add_event_cb(menu_tab_mask, close_menu_tab_cb, LV_EVENT_CLICKED, NULL);
+
+    menu_tab_bg = lv_obj_create(menu_tab_mask);
+    lv_obj_set_size(menu_tab_bg, 200, lv_pct(100)); //178
+    lv_obj_add_style(menu_tab_bg, get_bg_style(), 0);
+    lv_obj_set_style_radius(menu_tab_bg, 10, 0);
+    lv_obj_set_style_bg_color(menu_tab_bg, COLOR_FFFFFF, 0); 
+    lv_obj_align(menu_tab_bg, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_set_style_pad_all(menu_tab_bg, 2, 0);
+    lv_obj_set_style_pad_row(menu_tab_bg, 0, 0);
+    lv_obj_set_grid_dsc_array(menu_tab_bg, get_batt_comp_col_dsc(1), get_batt_comp_col_dsc(4));
+
+
+    for (int menu_idx=0; menu_idx<TAB_COUNT; menu_idx++)
+    {
+        lv_obj_t *item = lv_obj_create(menu_tab_bg);
+        lv_obj_set_height(item, lv_pct(100));
+        lv_obj_add_style(item, get_bg_style(), 0);
+        lv_obj_set_style_bg_color(item, COLOR_FFFFFF, 0);
+        lv_obj_set_style_radius(item, 10, 0);
+        lv_obj_set_style_border_width(item, 2, 0);
+        lv_obj_set_style_border_color(item, COLOR_FFFFFF, 0);
+        lv_obj_set_style_border_opa(item, LV_OPA_COVER, 0);
+        lv_obj_set_grid_cell(item, 
+                LV_GRID_ALIGN_STRETCH, 0, 1, 
+                LV_GRID_ALIGN_STRETCH, menu_idx, 1);
+        lv_obj_add_flag(item, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_user_data(item, (void*)(intptr_t)menu_idx);
+        lv_obj_add_event_cb(item, menu_tab_click_cb, LV_EVENT_ALL, NULL);
+        if (menu_idx != TAB_SCREEN)
+        {
+            lv_obj_set_style_border_color(item, COLOR_000000, LV_STATE_PRESSED);
+            lv_obj_set_style_bg_color(item, COLOR_CCCCCC, LV_STATE_PRESSED);
+        }
+
+
+        // if (menu_idx == TAB_MENU)
+        // {
+        //     lv_obj_set_style_border_color(item, COLOR_000000, 0);
+            // lv_obj_set_style_bg_color(item, COLOR_CCCCCC, LV_STATE_PRESSED);
+            // lv_obj_set_style_transform_pivot_x(item, lv_pct(50), 0);   // 注意：状态传 0，即默认
+            // lv_obj_set_style_transform_pivot_y(item, lv_pct(50), 0);
+            // lv_obj_set_style_transform_scale_x(item, 262, LV_STATE_PRESSED);    //(178/174)*256
+            // lv_obj_set_style_transform_scale_y(item, 274, LV_STATE_PRESSED);    //(62/58)*256
+        
+        // }
+
+        menu_tab_icon[menu_idx] = lv_image_create(menu_tab_mask);  
+        lv_image_set_src(menu_tab_icon[menu_idx], menu_tab_btns[menu_idx].main_img);
+        lv_obj_set_style_image_recolor_opa(menu_tab_icon[menu_idx], LV_OPA_COVER, 0);
+        lv_obj_set_style_image_recolor(menu_tab_icon[menu_idx], COLOR_000000, 0);
+        lv_obj_align_to(menu_tab_icon[menu_idx], item, LV_ALIGN_LEFT_MID, 5, 0);//10
+        lv_obj_remove_flag(menu_tab_icon[menu_idx], LV_OBJ_FLAG_CLICKABLE);
+        
+        menu_tab_label[menu_idx] = lv_label_create(menu_tab_mask);
+        lv_label_set_text(menu_tab_label[menu_idx], GetLanguageString(menu_tab_btns[menu_idx].main_text));
+        lv_obj_set_style_text_font(menu_tab_label[menu_idx], &font_isdt_c8pro_18_2, 0);
+        lv_obj_set_style_text_color(menu_tab_label[menu_idx], COLOR_000000, 0);
+        lv_obj_align_to(menu_tab_label[menu_idx], item, LV_ALIGN_LEFT_MID, 45, 0);//57
+        lv_obj_remove_flag(menu_tab_label[menu_idx], LV_OBJ_FLAG_CLICKABLE);
+        // lv_obj_set_width(menu_tab_label[menu_idx], 111);          // 父级宽度178-左边距57-右边距10
+        // lv_label_set_long_mode(menu_tab_label[menu_idx], LV_LABEL_LONG_WRAP);
+        // lv_obj_set_height(menu_tab_label[menu_idx], LV_SIZE_CONTENT); // 高度自适应
+
+        //根据数据更新
+        update_tab_img_text(menu_idx);
+        update_tab_color(item, menu_idx);
+ 
+
+    }
+
+}
+
+void build_info_panel_cb(void){
+
+    printf("build_info_panel_cb \n");
+
+    if (batt_panel)
+    {
+        lv_obj_del(batt_panel);
+        batt_panel = NULL;
+    }
+
+
+    info_panel = info_panel_create(NULL);
+
+}
+
+void build_setting_panel_cb(){
+
+    printf("create task panel \n");
+
+    if (batt_panel)
+    {
+        lv_obj_del(batt_panel);
+        batt_panel = NULL;
+    }
+
+    if (info_panel)
+    {
+        lv_obj_del(info_panel);
+        info_panel = NULL;
+    }
+
+
+    task_panel = task_panel_create(NULL);
+
+}
+
+void build_batt_panel_cb(void){
+
+    // printf("current_batt_idx=%d\n", com_panel_cfg.current_batt_idx);
+
+    if (task_panel)
+    {
+        lv_obj_del(task_panel);
+        task_panel = NULL;
+    }
+    if (info_panel)
+    {
+        lv_obj_del(info_panel);
+        info_panel = NULL;
+    }
+    if (menu_panel)
+    {
+        lv_obj_del(menu_panel);
+        menu_panel = NULL;
+    }
+
+    batt_panel = ui_charger_create(NULL);
+
+}
+
+
+
+
+void page_main_create_v3(void){
+
+    init_style();
+    lv_obj_add_style(lv_scr_act(), &bg_style, LV_PART_MAIN);
+    lv_obj_remove_flag(lv_scr_act(), LV_OBJ_FLAG_SCROLLABLE);
+    
+    // printf("Screen W:%ld, H:%ld\n", lv_obj_get_width(lv_scr_act()), lv_obj_get_height(lv_scr_act()));
+
+
+    
+    // init_data();
+    batt_panel = ui_charger_create(NULL);
+
+    // //更新指定电池仓布局
+    // com_panel_cfg.layouts[1] = LAYOUT_VER;
+    // build_batt_panel(com_panel_cfg.layouts[1]);
+    // build_batt_in_toolbar(1);
+
+    // //更新电池仓数量
+    // g_ui_data.slave_device_count = 3;
+    // build_signal_indicator_bg();
+    // update_batt_com_panel_layout();
+
+    // // 更新底部 wifi、phone 信号图标
+    // update_signal_indicator(1, true);
+
+
+    // UI_Updata_Timer = lv_timer_create(UI_Data_Updata,500,NULL);
+
+}
+
+
+static void UI_Data_Updata(lv_timer_t * timer)
+{
+    layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];
+    int ui_batt_idx = com_panel_cfg.current_batt_idx - (com_panel_cfg.selected * MAX_BATT_CNT_IN_COM) - (g_current_layout == LAYOUT_VER ? 0 : 4);
+    int current_selected_bar_idx = g_current_layout == LAYOUT_VER ? ui_batt_idx : ui_batt_idx+4;
+
+    //遍历获取电池数据
+    for(uint8_t i=0;i<get_slave_device_count();i++)
+    {
+        for(uint8_t j=0;j<MAX_BATT_CNT_IN_COM;j++)
+        {
+            ChannelData_t * ChannelData = get_channel_data(i,j);
+            // layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];//batt_coms[com_panel_cfg.selected].batt_cont_layout;
+            if(ChannelData == NULL) break;
+            int battI = GET_BATT_INDEX(i,j);
+            if(g_batt_data[battI].TaskState != ChannelData->TaskState)
+            {   
+                g_batt_data[battI].TaskState = ChannelData->TaskState;
+            }
+            
+            if(g_batt_data[battI].BatteryLoad != ChannelData->bBatteryLoad)
+            {
+                g_batt_data[battI].BatteryLoad = ChannelData->bBatteryLoad;
+                g_batt_data[battI].value_percent = ChannelData->TaskPercent;
+                if(ChannelData->bBatteryLoad)
+                { 
+                    g_batt_data[battI].chg_setting = 1;
+                    g_batt_data[battI].work_status = g_batt_data[battI].setting_items[1];
+                    if((g_current_layout == LAYOUT_VER && j >= 4) || (g_current_layout == LAYOUT_HOR && j < 4))
+                    {
+                        // batt_coms[i].batt_cont_layout = j >=4 ? LAYOUT_HOR : LAYOUT_VER;
+                        // update_batt_com_layout(i);
+                        com_panel_cfg.layouts[i] = j >=4 ? LAYOUT_HOR : LAYOUT_VER;
+                        build_batt_panel(com_panel_cfg.layouts[i]);
+                        build_batt_in_toolbar(i);
+                    }
+                }
+                else
+                {
+                    com_panel_cfg.current_batt_idx = battI;
+                    update_battery_info_ui();
+                    update_battery_ui(1);
+                    destroy_info_chart();
+                    // update_battery_info_ui(battI);
+                    // update_battery_ui(battI,1);
+                    // destroy_info_chart(battI);
+                    g_batt_data[battI].chg_setting = 0;
+                    if(GetChannelSampleCnt(battI) != 0)
+                    {
+                        reset_line_chart_data(battI);
+                        ChannelChartDataProcess(battI,ChannelData->OutputVoltage,1);
+                    }    
+
+                    g_batt_data[battI].TaskState = tsStandby;     
+
+
+                    if(com_panel_cfg.selected == i && current_selected_bar_idx == j)
+                    {
+                        for(uint8_t k=0;k<MAX_BATT_CNT_IN_COM;k++)
+                        {
+                            int battI_show = com_panel_cfg.current_batt_idx;//GET_BATT_INDEX(i,k);
+                            if(g_batt_data[battI_show].BatteryLoad)
+                            {
+                                if(info_panel)
+                                {
+                                    current_selected_bar_idx = k;
+                                    update_battery_info_ui(battI_show);
+                                    manage_chart_timer(battI_show);
+                                }
+                                break;
+                            }  
+                        }
+                    }   
+                }
+                // update_stanby_batt_workstatus(i,j);
+                //  update_stanby_bar_value(i,j); 
+                update_batts_color(i, g_current_layout == LAYOUT_VER ? j : j+4);
+               
+            }
+            if(ChannelData->bBatteryLoad && ChannelData->TaskState >= tsStandby && g_batt_data[battI].BatteryLoad)
+            {
+                g_batt_data[battI].work_status = ChannelData->TaskContent.Task;
+                g_batt_data[battI].value_percent = ChannelData->TaskPercent;
+                g_batt_data[battI].vol_mv = ChannelData->OutputVoltage;
+                if(ChannelData->TaskState <= tsTrickleChging)
+                    g_batt_data[battI].cur_ma = ChannelData->OutputCurrent;
+                else if(ChannelData->TaskState <= tsConstVolDischging)
+                    g_batt_data[battI].cur_ma = -ChannelData->OutputCurrent;
+                g_batt_data[battI].time_s = ChannelData->TaskConsumingTime / 1000;
+                g_batt_data[battI].value_mah = ChannelData->TaskCapacity;
+                g_batt_data[battI].value_Ohms = ChannelData->Impedance100uOhm / 10;
+                g_batt_data[battI].value_tempc = ChannelData->BatteryTemperature;
+                g_batt_data[battI].value_tempf = ChannelData->BatteryTemperature * 9 / 5 + 32;
+                g_batt_data[battI].value_mWh = ChannelData->TaskEnergy;
+
+                g_batt_data[battI].batt_type = ChannelData->BatteryType;
+                if(ChannelData->TaskState > tsStandby && ChannelData->TaskState != tsTrickleChging && ChannelData->TaskState != tsDischargDone)
+                    ChannelChartDataProcess(battI,ChannelData->OutputVoltage,0);
+
+                if(com_panel_cfg.selected == i)
+                {
+                    if(current_selected_bar_idx == j)
+                    {
+                        if(info_panel && g_info_chart && !info_chart_timer)
+                        {
+                            manage_chart_timer(battI);
+                        }
+                        update_battery_info_ui(battI);                      
+                    }
+                    // update_battery_ui(battI,0);
+                    update_battery_ui(0);
+                }
+                // update_stanby_bar_value(i, j);       
+            } 
+        }    
+    }
+
+    //遍历弹出充电设置
+    for(uint8_t i=0;i<g_ui_data.slave_device_count;i++)
+    {
+        for(uint8_t j=0;j<MAX_BATT_CNT_IN_COM;j++)
+        {
+            int battI = GET_BATT_INDEX(i,j);
+            if(g_batt_data[battI].BatteryLoad && g_batt_data[battI].chg_setting)
+            {
+                lv_delete_layout(&batt_panel);
+                // lv_delete_layout(&stanby_page_layout);
+                // lv_delete_layout(&bar_layout);
+                if(info_panel)
+                {
+                    destroy_info_chart(GET_BATT_INDEX(com_panel_cfg.selected,current_selected_bar_idx));
+                    lv_delete_layout(&info_panel);
+                }
+                
+                if(!task_panel)
+                {
+                    com_panel_cfg.selected = i;
+                    current_selected_bar_idx = j;
+                    current_selected_taskrow_idx = 0;
+                    // setting_page_create(current_selected_bar_idx);
+                    build_setting_panel_cb();
+                    g_batt_data[battI].chg_setting = 0;
+                }
+                else
+                {
+                    if(com_panel_cfg.selected != i || current_selected_bar_idx != j)
+                    {
+                        if(!g_batt_data[GET_BATT_INDEX(com_panel_cfg.selected,current_selected_bar_idx)].BatteryLoad)
+                        {
+                            lv_delete_layout(&task_panel);
+                            com_panel_cfg.selected = i;
+                            current_selected_bar_idx = j;
+                            current_selected_taskrow_idx = 0;
+                            // setting_page_create(current_selected_bar_idx);
+                            build_setting_panel_cb();
+                            g_batt_data[battI].chg_setting = 0;
+                        }                       
+                    }
+                    else
+                    {
+                        g_batt_data[battI].chg_setting = 0;
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    if(get_key_state())
+    {
+        if (!info_panel && batt_panel)
+        {
+            if (!batt_panel)
+            {
+                com_panel_cfg.selected = 0;
+                build_batt_panel_cb();
+            }
+        }
+        else if (info_panel)
+        {
+            lv_obj_send_event(g_info_rows[g_current_layout][0].info_icon,LV_EVENT_CLICKED,NULL);
+        }
+        else if (task_panel)
+        {
+            lv_obj_send_event(setting_mainlist[0].title_img,LV_EVENT_CLICKED,NULL);
+        }
+    }
+
+    // if(btn_group_activate)
+    // {
+    //     btn_group_activate_remaining_time += UI_Updata_Timer->period;
+    //     if(btn_group_activate_remaining_time > 3000)
+    //     {
+    //         btn_group_activate_remaining_time = 0;
+    //         btn_group_activate = 0;
+    //         lv_group_focus_next(btn_group);
+    //         lv_group_focus_prev(btn_group);
+    //     }
+    // }
+}
