@@ -156,9 +156,96 @@ static const struct {
     {6, STR_DESTROY},  
 };
 
-
+extern bool is_create_by_list_btn;            
 const int32_t* get_task_setting(eBatteryType_t batt_type);
 lv_color_t get_batt_task_color(int32_t value);
+
+
+extern   lv_style_t info_bar_row_ver_style;
+extern   lv_style_t info_bar_row_hor_style;
+extern   lv_style_t info_content_bg_style;
+extern   lv_style_t info_title_name_cont_style;
+extern   lv_style_t info_title_name_label_style;
+extern   lv_style_t info_setting_btn_style;
+extern  lv_style_t info_setting_img_style;
+extern  lv_style_t info_content_cont_style;
+extern  lv_style_t info_info_grid_style;
+extern  lv_style_t info_label_style;
+extern  lv_style_t info_chart_placeholder_style;
+extern  lv_style_t info_chart_main_style;
+extern  lv_style_t info_chart_indicator_style;
+extern  lv_style_t info_chart_scrollbar_style;
+extern lv_style_t info_chart_items_style;
+extern lv_style_t info_title_icon_style;
+extern lv_style_t info_ver_bar_row_style;
+extern lv_style_t info_hor_bar_row_style;
+extern lv_style_t info_ver_content_bg_style;
+extern lv_style_t info_hor_content_bg_style;
+extern lv_style_t info_bg_style;
+
+extern lv_style_t app_title_row_base_style;
+extern lv_style_t menu_card_style;
+extern lv_style_t menu_title_row_style;
+extern lv_style_t menu_title_icon_style;
+extern lv_style_t menu_title_label_style;
+extern lv_style_t menu_scroll_list_style;
+extern lv_style_t menu_sub_list_style;
+extern lv_style_t menu_row_cont_style;
+extern lv_style_t menu_sub_btn_style;
+
+/* task_panel 专属 */
+extern lv_style_t task_root_style;
+extern lv_style_t task_bar_bg_style;
+extern lv_style_t task_bar_row_ver_style;
+extern lv_style_t task_bar_row_hor_style;
+extern lv_style_t task_bar_item_style;
+extern lv_style_t task_title_row_style;
+extern lv_style_t task_title_icon_style;
+extern lv_style_t task_title_label_style;
+extern lv_style_t task_row_icon_style;
+extern lv_style_t task_row_title_label_style;
+extern lv_style_t task_row_value_label_style;
+extern lv_style_t task_row_arrow_style;
+extern lv_style_t task_spacer_style;
+extern lv_style_t style_roller_label_white;
+extern lv_style_t style_roller_label_black;
+
+extern lv_style_t style_transparent_cont;          // 透明容器
+extern lv_style_t style_transform_pivot_center;    // transform 中心点
+
+/* ---------- build_batt ---------- */
+extern lv_style_t style_batt_body_struct;
+extern lv_style_t style_batt_terminal_pressed_ver;
+extern lv_style_t style_batt_terminal_pressed_hor;
+extern lv_style_t style_batt_body_pressed_ver;
+extern lv_style_t style_batt_body_pressed_hor;
+extern lv_style_t style_batt_arc_main;
+extern lv_style_t style_batt_arc_indicator_width;  // 颜色 C_BATT_STANBY 动态，不放入
+extern lv_style_t style_workstatus_img;
+extern lv_style_t style_batt_text_label;
+extern lv_style_t style_setting_img;
+extern lv_style_t style_setting_img_pressed;
+
+/* ---------- update_batt_com_panel_layout ---------- */
+extern lv_style_t style_batt_com_light;
+extern lv_style_t style_small_batt_bg;
+extern lv_style_t style_small_batt_bg_pad_ver;
+extern lv_style_t style_small_batt_bg_pad_hor;
+
+/* ---------- build_signal_indicator_bg ---------- */
+extern lv_style_t style_signal_item;
+extern lv_style_t style_signal_img;
+extern lv_style_t style_signal_line_ver;
+extern lv_style_t style_signal_line_hor;
+
+/* ---------- build_toolbar / ui_charger_create ---------- */
+extern lv_style_t style_menu_btn;
+extern lv_style_t style_menu_btn_pressed;
+extern lv_style_t style_menu_img;
+extern lv_style_t style_batt_com_panel;
+extern lv_style_t style_signal_indicator_bg;
+extern lv_style_t style_bottom_panel;
+
 lv_style_t* get_bg_style(void);                                                                     // 获取样式指针
 
 void lv_delete_layout(lv_obj_t **layout);

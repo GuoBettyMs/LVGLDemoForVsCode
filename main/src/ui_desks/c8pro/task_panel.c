@@ -14,6 +14,7 @@
 #include <ctype.h>
 
 
+
 #define LINE_H                  2 
 #define SCREEN_PAD              2
 #define RADIUS                  10
@@ -21,7 +22,14 @@
 #define VER_ITEM_LIST_H         240-SCREEN_PAD*3-LINE_H
 #define HOR_ITEM_LIST_H         240-SCREEN_PAD*2
 #define ROW_NUM_PER_PAGE        6                       //每页最多显示的行数
-    
+#define ROLLER_VISIBLE_ROW_CNT  5   
+#define SUB_LIST_W          123
+#define SUB_LIST_BORDER_W   4
+#define A_LABEL_W           20
+#define DOT_LABEL_W         8 
+#define ROLLER_ROW_H        40
+#define SUB_LIST_CONTENT_W  (SUB_LIST_W - SUB_LIST_BORDER_W * 2)
+
 typedef struct {
     const lv_image_dsc_t* main_img;    // 图像指针
     const lv_image_dsc_t* selected_img;    // 图像指针
@@ -105,8 +113,9 @@ static lv_obj_t *s_root = NULL;
 static lv_obj_t* task_setting_text_cont = NULL;                                     // 任务主列表的内容行容器
 setting_row_widgets_t setting_mainlist[MAX_SETTING_ROW_COUNT] = {NULL};             //父列表，内部每行由 create_setting_row 生成
 static lv_obj_t* setting_sub_container[MAX_SETTING_ROW_COUNT] = {NULL};             //子 layout ，内部有多行, 每行由 create_setting_row 生成
-
 task_settingrow_type_t current_selected_taskrow_idx = 0; //当前所选设置行的索引,0-标题行
+
+static lv_obj_t *s_highlight_bar = NULL;
 
 
 static void refresh_setting_row_visibility(void);
@@ -115,12 +124,231 @@ static void cancel_selected_setting_row();
 static int32_t get_suggested_condition_by_battery_type(void);
 int find_ui_index_by_task(int32_t task_value);
 void update_setting_row_value(int setting_row_idx, int data);
+static int find_idx_in_vals(const int32_t *vals, int n, int32_t v);
 
+#define ROLLER_APPLY_DELAY_MS  300
 
+static int        s_roller_row   = -1;
+static lv_obj_t  *s_rollers[3]   = {NULL};
+static int        s_roller_cnt   = 0;
+static lv_timer_t *s_roller_timer = NULL;
+/* 全局，供 apply 时还原真实值 */
+static int32_t s_roller_vals[3][10];
+static int     s_roller_nvals[3];   //电压值数量
+
+static lv_obj_t *s_unit_label = NULL;   // 全局，供 highlight_bar 用
+
+static void roller_apply_timer_cb(lv_timer_t *t);
+static lv_obj_t *task_style_create_roller(lv_obj_t *parent,
+                                          const char *options,
+                                          uint32_t cnt,
+                                          uint32_t selected,
+                                          lv_coord_t width); 
+
+static void cleanup_roller_state(void);
 
 /* ------------------------------------------------------------------ */
 /* helpers                                                         */
 /* ------------------------------------------------------------------ */
+
+static lv_obj_t *task_style_create_root(lv_obj_t *parent)
+{
+    lv_obj_t *root = lv_obj_create(parent);
+    lv_obj_add_style(root, get_bg_style(), 0);
+    lv_obj_add_style(root, &task_root_style, 0);
+    lv_obj_clear_flag(root, LV_OBJ_FLAG_SCROLLABLE);
+    return root;
+}
+
+static lv_obj_t *task_style_create_bar_bg(lv_obj_t *parent, layout_type_t layout)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_add_style(obj, get_bg_style(), 0);
+    lv_obj_add_style(obj, &style_menu_img, 0);
+    if (layout == LAYOUT_VER) {
+        lv_obj_set_size(obj, 320 - SCREEN_PAD * 2, SCREEN_PAD + LINE_H + 10);
+        lv_obj_align(obj, LV_ALIGN_TOP_MID, 0, 0);
+    } else {
+        lv_obj_set_size(obj, SCREEN_PAD + LINE_H + 10, HOR_ITEM_LIST_H);
+        lv_obj_align(obj, LV_ALIGN_RIGHT_MID, 0, 0);
+    }
+    return obj;
+}
+
+static lv_obj_t *task_style_create_bar_row(lv_obj_t *parent, layout_type_t layout)
+{
+    lv_obj_t *bar_row = lv_obj_create(parent);
+    lv_obj_add_style(bar_row, get_bg_style(), 0);
+    lv_obj_add_style(bar_row,
+        layout == LAYOUT_VER ? &task_bar_row_ver_style : &task_bar_row_hor_style, 0);
+    lv_obj_set_grid_dsc_array(bar_row,
+        get_batt_comp_col_dsc(layout == LAYOUT_VER ? 4 : 1),
+        get_batt_comp_col_dsc(layout == LAYOUT_VER ? 1 : 2));
+    return bar_row;
+}
+
+static lv_obj_t *task_style_create_bar_item(lv_obj_t *parent, bool selected,
+                                            int col, int row)
+{
+    lv_obj_t *item = lv_obj_create(parent);
+    lv_obj_add_style(item, get_bg_style(), 0);
+    lv_obj_add_style(item, &task_bar_item_style, 0);
+    lv_obj_set_style_bg_color(item, selected ? COLOR_FFFFFF : COLOR_4D4D4D, 0);
+    lv_obj_set_grid_cell(item,
+        LV_GRID_ALIGN_STRETCH, col, 1,
+        LV_GRID_ALIGN_STRETCH, row, 1);
+    return item;
+}
+
+/* content_bg：视觉全走 app_white_card_style，size/align 按 layout */
+static lv_obj_t *task_style_create_content_bg(lv_obj_t *parent, layout_type_t layout)
+{
+    lv_obj_t *bg = lv_obj_create(parent);
+    lv_obj_add_style(bg, get_bg_style(), 0);
+    lv_obj_add_style(bg, &info_content_bg_style, 0);
+    if (layout == LAYOUT_VER) {
+        lv_obj_set_size(bg, 320 - SCREEN_PAD * 2, VER_ITEM_LIST_H);
+        lv_obj_align(bg, LV_ALIGN_BOTTOM_MID, 0, 0);
+    } else {
+        lv_obj_set_size(bg, 320 - SCREEN_PAD * 3 - LINE_H, HOR_ITEM_LIST_H);
+        lv_obj_align(bg, LV_ALIGN_LEFT_MID, 0, 0);
+    }
+    return bg;
+}
+
+/* 标题行：公共底色 + task 专属 flex/pad */
+static lv_obj_t *task_style_create_title_row(lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_add_style(row, get_bg_style(), 0);
+    lv_obj_add_style(row, &app_title_row_base_style, 0);
+    lv_obj_add_style(row, &task_title_row_style, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    return row;
+}
+
+/* 标题图标：公共 pad + task recolor/translate；src/event 动态 */
+static lv_obj_t *task_style_create_title_icon(lv_obj_t *parent,
+                                              const lv_image_dsc_t *src)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_obj_add_style(img, &info_title_icon_style, 0);
+    lv_obj_add_style(img, &task_title_icon_style, 0);
+    lv_image_set_src(img, src);
+    lv_obj_add_flag(img, LV_OBJ_FLAG_CLICKABLE);
+    return img;
+}
+
+static lv_obj_t *task_style_create_title_label(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *lbl = lv_label_create(parent);
+    lv_obj_add_style(lbl, &task_title_label_style, 0);
+    lv_label_set_text(lbl, text);
+    return lbl;
+}
+
+/* 滚动列表：公共 base + size 动态 */
+static lv_obj_t *task_style_create_scroll_list(lv_obj_t *parent, layout_type_t layout)
+{
+    lv_obj_t *list = lv_obj_create(parent);
+    lv_obj_add_style(list, get_bg_style(), 0);
+    lv_obj_add_style(list, &menu_scroll_list_style, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF); 
+    lv_obj_set_size(list, lv_pct(100),
+        layout == LAYOUT_VER ? VER_ITEM_LIST_H - TITLE_ROW_H
+                             : HOR_ITEM_LIST_H - TITLE_ROW_H);
+    lv_obj_align(list, LV_ALIGN_TOP_MID, 0, TITLE_ROW_H);
+    return list;
+}
+
+/* 设置行容器：公共 base + task pad */
+static lv_obj_t *task_style_create_row_cont(lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_add_style(row, get_bg_style(), 0);
+    lv_obj_add_style(row, &menu_row_cont_style, 0);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_left(row, 9, 0);
+    lv_obj_set_style_pad_right(row, 9, 0);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    return row;
+}
+
+static lv_obj_t *task_style_create_row_icon(lv_obj_t *parent,
+                                            const lv_image_dsc_t *src)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_obj_add_style(img, &task_row_icon_style, 0);
+    lv_image_set_src(img, src);
+    return img;
+}
+
+static lv_obj_t *task_style_create_row_title_label(lv_obj_t *parent, const char *text)
+{
+    lv_obj_t *lbl = lv_label_create(parent);
+    lv_obj_add_style(lbl, &task_row_title_label_style, 0);
+    lv_label_set_text(lbl, text);
+    return lbl;
+}
+
+static lv_obj_t *task_style_create_row_value_label(lv_obj_t *parent)
+{
+    lv_obj_t *lbl = lv_label_create(parent);
+    lv_obj_add_style(lbl, &task_row_value_label_style, 0);
+    lv_label_set_text(lbl, "--");
+    return lbl;
+}
+
+static lv_obj_t *task_style_create_row_arrow(lv_obj_t *parent)
+{
+    lv_obj_t *img = lv_image_create(parent);
+    lv_obj_add_style(img, &style_menu_img, 0);
+    lv_image_set_src(img, &img_right_arrow);
+    return img;
+}
+
+
+/* 子列表：公共 base + size/align 动态 */
+static lv_obj_t *task_style_create_sub_list(lv_obj_t *parent, layout_type_t layout)
+{
+    lv_obj_t *list = lv_obj_create(parent);
+    lv_obj_add_style(list, get_bg_style(), 0);
+    lv_obj_add_style(list, &menu_sub_list_style, 0);
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_set_size(list, 123,
+        layout == LAYOUT_VER ? VER_ITEM_LIST_H : HOR_ITEM_LIST_H);
+    lv_obj_align(list, LV_ALIGN_TOP_RIGHT,
+        layout == LAYOUT_VER ? 0 : -SCREEN_PAD - LINE_H,
+        layout == LAYOUT_VER ? SCREEN_PAD + LINE_H : 0);
+    return list;
+}
+
+
+/* 子项按钮：公共 base + bg/fg 动态 */
+static lv_obj_t *task_style_create_sub_btn(lv_obj_t *parent,
+                                           bool selected)
+{
+    lv_obj_t *btn = lv_list_add_button(parent, NULL, "item");
+    lv_obj_remove_style(btn, NULL, LV_STATE_PRESSED);
+    lv_obj_add_style(btn, get_bg_style(), 0);
+    lv_obj_add_style(btn, &menu_sub_btn_style, 0);
+    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_bg_color(btn, selected ? COLOR_0066FF : COLOR_D9D9D9, 0);
+    lv_obj_set_style_text_color(btn, selected ? COLOR_FFFFFF : COLOR_000000, 0);
+    return btn;
+}
+
+static lv_obj_t *task_style_create_spacer(lv_obj_t *parent, lv_coord_t h)
+{
+    lv_obj_t *spacer = lv_obj_create(parent);
+    lv_obj_add_style(spacer, get_bg_style(), 0);
+    lv_obj_add_style(spacer, &task_spacer_style, 0);
+    lv_obj_set_size(spacer, lv_pct(100), h);
+    lv_obj_clear_flag(spacer, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    return spacer;
+}
 
 
 // 获取当前操作的电池数据结构体
@@ -132,7 +360,7 @@ static batt_data_t* get_current_batt_data(void) {
 
 
 //获取电流条件
-uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_layout)
+const uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_layout)
 {
     switch (work_status)
     {
@@ -148,7 +376,7 @@ uint16_t *get_current_setting(eTaskType_t work_status,layout_type_t g_current_la
 }
 
 //获取截止电压条件
-uint16_t *get_condition_setting(eBatteryType_t batt_type,eTaskType_t work_status)
+const uint16_t *get_condition_setting(eBatteryType_t batt_type,eTaskType_t work_status)
 {
     switch (work_status)
     {
@@ -228,7 +456,6 @@ static int get_task_list_idx(int row)
 /* sub list                                                          */
 /* ------------------------------------------------------------------ */
 
-
 /**
  * @brief  延时 100ms 再销毁子列表
  */
@@ -265,11 +492,23 @@ void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_i
 
         case SET_CURRENT: //3-Current, 5-charge_c
         case SET_CHG_CURRENT:
+            // u16option_ids = get_current_setting(status, g_current_layout);
+            // if (ui_idx == 0 && u16option_ids[0] == 0){
+            //     snprintf(buf, sizeof(buf), "%s", GetLanguageString(STR_AUTO));
+            // }else{
+            //     snprintf(buf, sizeof(buf), "%.2fA", ui_idx * 0.1f + u16option_ids[0] * 0.001f);
+            // }
+            // break;
             u16option_ids = get_current_setting(status, g_current_layout);
             if (ui_idx == 0 && u16option_ids[0] == 0){
                 snprintf(buf, sizeof(buf), "%s", GetLanguageString(STR_AUTO));
             }else{
-                snprintf(buf, sizeof(buf), "%.2fA", ui_idx * 0.1f + u16option_ids[0] * 0.001f);
+                // snprintf(buf, sizeof(buf), "%.2fA", ui_idx * 0.1f + u16option_ids[0] * 0.001f);
+                if ( ui_idx > 20){
+                    snprintf(buf, sizeof(buf), "%.2fA", (ui_idx-20) * 0.5f + 2);
+                }else{
+                    snprintf(buf, sizeof(buf), "%.2fA", ui_idx * 0.1f + u16option_ids[0] * 0.001f);
+                }
             }
             break;
 
@@ -291,7 +530,7 @@ void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_i
 
         case SET_CYC://7-cycle
             option_ids = tasksetting_display_rows[setting_row_idx].sub_texts;
-            snprintf(buf, sizeof(buf), "%ld",  option_ids[ui_idx]);
+            snprintf(buf, sizeof(buf), "%d",  option_ids[ui_idx]);
             break;
 
         default:
@@ -300,6 +539,89 @@ void update_single_item_value(int setting_row_idx, lv_obj_t* label, int32_t ui_i
 
     lv_label_set_text(label, buf);
 
+}
+
+
+//获取子项ID数组长度
+int get_sub_items_count(int row_idx) {
+    layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];//batt_coms[com_panel_cfg.selected].batt_cont_layout;
+    batt_data_t* data = get_current_batt_data();
+    int type = data->setting_items[0]; // 第0项是电池类型索引
+    int status = data->setting_items[1]; 
+    int length = 0;
+
+    if(row_idx == SET_CHEMISTRY)
+    {
+        const int32_t* option_ids = tasksetting_display_rows[row_idx].sub_texts;
+        while (option_ids[length] != -1) {
+            length++;
+        }
+    }
+    else if(row_idx == SET_TASK)
+    {
+        const int32_t* option_ids = get_task_setting(type);
+        while (option_ids[length] != -1) {
+            length++;
+        }
+    }
+    else if(row_idx == SET_CURRENT)
+    {
+        // const uint16_t* option_ids = get_current_setting(status,g_current_layout);
+        // length = (option_ids[1] - option_ids[0]) / 100 + 1;    
+
+        const uint16_t* option_ids = get_current_setting(status,g_current_layout);
+        length = (option_ids[1] - 2000) / 500 + (2000 - option_ids[0]) / 100 + 1;
+    }
+    else if(row_idx == SET_CONDITION)
+    {
+        const uint16_t* option_ids = get_condition_setting(type,status); 
+        if(type != btAuto || type != btLi5V)
+        {
+            if(type != btNiMHCd)
+                length = (option_ids[1] - option_ids[0]) / 10 + 1;
+            else
+                length = (option_ids[1] - option_ids[0]) + 1;
+        }         
+    }
+    else if(row_idx == SET_CHG_CURRENT)
+    {
+        const uint16_t* option_ids = get_current_setting(ttCharge,g_current_layout);
+        length = (option_ids[1] - option_ids[0]) / 100 + 1;    
+    }
+    else if(row_idx == SET_DISCHG_CURRENT)
+    {
+        const uint16_t* option_ids = get_current_setting(ttDischarge,g_current_layout);
+        length = (option_ids[1] - option_ids[0]) / 100 + 1;    
+    }
+    else if(row_idx == SET_CYC)
+    {
+        const int32_t* option_ids = tasksetting_display_rows[row_idx].sub_texts;
+        while (option_ids[length] != -1) {
+            length++;
+        }  
+    }
+    
+    // printf("sublist total count, type = %d, status = %d, length = %d\n", type, status, length);
+    return length;
+}
+
+
+static void anim_x_cb(void *obj, int32_t v)
+{
+    // printf("anim_x_cb called: v=%ld, obj=%p\n", v, obj);
+    lv_obj_set_style_translate_x((lv_obj_t *)obj, v, 0);
+}
+
+
+static void monitor_item_list_scroll_event_cb(lv_event_t *e)
+{
+    lv_obj_t* obj = lv_event_get_target(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_SCROLL_END)
+    {
+        // 强制归零，防止弹性回弹残留
+        lv_obj_scroll_to_y(obj, 0, LV_ANIM_OFF);
+    }
 }
 
 
@@ -482,87 +804,6 @@ static void child_click_cb(lv_event_t *e) {
 
 
 }
-
-//获取子项ID数组长度
-int get_sub_items_count(int row_idx) {
-    layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];//batt_coms[com_panel_cfg.selected].batt_cont_layout;
-    batt_data_t* data = get_current_batt_data();
-    int type = data->setting_items[0]; // 第0项是电池类型索引
-    int status = data->setting_items[1]; 
-    int length = 0;
-
-    if(row_idx == SET_CHEMISTRY)
-    {
-        const int32_t* option_ids = tasksetting_display_rows[row_idx].sub_texts;
-        while (option_ids[length] != -1) {
-            length++;
-        }
-    }
-    else if(row_idx == SET_TASK)
-    {
-        const int32_t* option_ids = get_task_setting(type);
-        while (option_ids[length] != -1) {
-            length++;
-        }
-    }
-    else if(row_idx == SET_CURRENT)
-    {
-        const uint16_t* option_ids = get_current_setting(status,g_current_layout);
-        length = (option_ids[1] - option_ids[0]) / 100 + 1;    
-    }
-    else if(row_idx == SET_CONDITION)
-    {
-        const uint16_t* option_ids = get_condition_setting(type,status); 
-        if(type != btAuto || type != btLi5V)
-        {
-            if(type != btNiMHCd)
-                length = (option_ids[1] - option_ids[0]) / 10 + 1;
-            else
-                length = (option_ids[1] - option_ids[0]) + 1;
-        }         
-    }
-    else if(row_idx == SET_CHG_CURRENT)
-    {
-        const uint16_t* option_ids = get_current_setting(ttCharge,g_current_layout);
-        length = (option_ids[1] - option_ids[0]) / 100 + 1;    
-    }
-    else if(row_idx == SET_DISCHG_CURRENT)
-    {
-        const uint16_t* option_ids = get_current_setting(ttDischarge,g_current_layout);
-        length = (option_ids[1] - option_ids[0]) / 100 + 1;    
-    }
-    else if(row_idx == SET_CYC)
-    {
-        const int32_t* option_ids = tasksetting_display_rows[row_idx].sub_texts;
-        while (option_ids[length] != -1) {
-            length++;
-        }  
-    }
-    
-    // printf("sublist total count, type = %d, status = %d, length = %d\n", type, status, length);
-    return length;
-}
-
-
-static void anim_x_cb(void *obj, int32_t v)
-{
-    // printf("anim_x_cb called: v=%ld, obj=%p\n", v, obj);
-    lv_obj_set_style_translate_x((lv_obj_t *)obj, v, 0);
-}
-
-
-static void monitor_item_list_scroll_event_cb(lv_event_t *e)
-{
-    lv_obj_t* obj = lv_event_get_target(e);
-    lv_event_code_t code = lv_event_get_code(e);
-    if (code == LV_EVENT_SCROLL_END)
-    {
-        // 强制归零，防止弹性回弹残留
-        lv_obj_scroll_to_y(obj, 0, LV_ANIM_OFF);
-    }
-}
-
-
 /**
  * @brief 创建菜单页面子列表、任务设置子列表
  * @param row_i 父列表的点击行索引
@@ -660,15 +901,641 @@ static lv_obj_t* add_item_list(int row_i)
     // lv_coord_t cur_x = lv_obj_get_x(item_list);
     // printf("row_i=%d, item_list current x=%ld\n", row_i, cur_x);
 
-    lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, item_list);
-    lv_anim_set_values(&a, w, 0);
-    lv_anim_set_time(&a, row_i == SET_CURRENT ? (g_current_layout == LAYOUT_HOR ? 700 : 350) : 300);        //ms
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_set_exec_cb(&a, anim_x_cb);
-    lv_anim_start(&a);
+    // lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    // lv_anim_t a;
+    // lv_anim_init(&a);
+    // lv_anim_set_var(&a, item_list);
+    // lv_anim_set_values(&a, w, 0);
+    // lv_anim_set_time(&a, row_i == SET_CURRENT ? (g_current_layout == LAYOUT_HOR ? 700 : 350) : 300);        //ms
+    // lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    // lv_anim_set_exec_cb(&a, anim_x_cb);
+    // lv_anim_start(&a);
+
+    return item_list;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* roller sub list                                                    */
+/* ------------------------------------------------------------------ */
+
+
+static void cleanup_roller_state(void)
+{
+    if (s_roller_timer) {
+        lv_timer_del(s_roller_timer);
+        s_roller_timer = NULL;
+    }
+    s_roller_row = -1;
+    s_roller_cnt = 0;
+    for (int k = 0; k < 3; k++) s_rollers[k] = NULL;
+}
+
+static void roller_apply_timer_cb(lv_timer_t *t)
+{
+    int row = s_roller_row;
+    if (row < 0 || s_roller_cnt == 0) {
+        lv_timer_del(t);
+        s_roller_timer = NULL;
+        return;
+    }
+
+    const uint16_t* u16option_ids; 
+    batt_data_t *data = get_current_batt_data();
+    layout_type_t layout = com_panel_cfg.layouts[com_panel_cfg.selected];
+    int type   = data->setting_items[0];
+    int status = data->setting_items[1];
+    int32_t newdata = 0;
+
+    switch (row) {
+        case SET_CHEMISTRY:
+            newdata = lv_roller_get_selected(s_rollers[0]);
+            break;
+
+        case SET_TASK: {
+            int ui_idx = lv_roller_get_selected(s_rollers[0]);
+            const int32_t *opts = get_task_setting(type);
+            newdata = parse_task_string_to_int32(GetLanguageString(opts[ui_idx]));
+            break;
+        }
+
+        case SET_CYC: {
+            const int32_t *opts = tasksetting_display_rows[SET_CYC].sub_texts;
+            newdata = opts[lv_roller_get_selected(s_rollers[0])];
+            break;
+        }
+
+        case SET_CURRENT:
+        case SET_CHG_CURRENT:
+        case SET_DISCHG_CURRENT: {
+
+            eTaskType_t task = (row == SET_CHG_CURRENT) ? ttCharge
+                             : (row == SET_DISCHG_CURRENT) ? ttDischarge
+                             : (eTaskType_t)status;
+            const uint16_t *opt = get_current_setting(task, layout);
+            int i = lv_roller_get_selected(s_rollers[0]);
+            int d = lv_roller_get_selected(s_rollers[1]) ;
+            // printf("index-0 = %d index-1 = %d\n", opt[0],  opt[1]);
+            newdata = i * 1000 + d * 100 ;
+            if (newdata < opt[0]) 
+            {
+                newdata = opt[0];
+                int sel_0 = newdata / 1000;
+                int sel_1 =  (newdata / 100) % 10;
+                lv_roller_set_selected(s_rollers[0], sel_0, LV_ANIM_OFF);
+                lv_roller_set_selected(s_rollers[1], sel_1, LV_ANIM_OFF);
+            }
+            if (newdata > opt[1])
+            {
+                newdata = opt[1];
+                int sel_0 = newdata / 1000;
+                int sel_1 = (newdata / 100) % 10;
+                lv_roller_set_selected(s_rollers[0], sel_0, LV_ANIM_OFF);
+                lv_roller_set_selected(s_rollers[1], sel_1, LV_ANIM_OFF);
+            } 
+            break;
+        }
+
+        case SET_CONDITION: {
+                const uint16_t *opt = get_condition_setting(type, status);
+
+    if (type == btNiMHCd && status == ttCharge) {
+        int i0 = lv_roller_get_selected(s_rollers[0]);
+        newdata = opt[0] + i0;
+    } else {
+        int idx0 = lv_roller_get_selected(s_rollers[0]);
+        int idx1 = lv_roller_get_selected(s_rollers[1]);
+        int idx2 = lv_roller_get_selected(s_rollers[2]);
+
+        /* 用值数组还原真实数字，而不是 min_int + i */
+        int32_t d0 = s_roller_vals[0][idx0];
+        int32_t d1 = s_roller_vals[1][idx1];
+        int32_t d2 = s_roller_vals[2][idx2];
+
+        newdata = d0 * 1000 + d1 * 100 + d2 * 10;
+    }
+
+            if (newdata < opt[0]) 
+            {
+                newdata = opt[0];
+                int sel_1 = find_idx_in_vals(s_roller_vals[1], s_roller_nvals[1], (newdata / 100) % 10);
+                int sel_2 = find_idx_in_vals(s_roller_vals[2], s_roller_nvals[1], (newdata / 10) % 10);
+                lv_roller_set_selected(s_rollers[1], sel_1, LV_ANIM_OFF);
+                lv_roller_set_selected(s_rollers[2], sel_2, LV_ANIM_OFF);
+            }
+            if (newdata > opt[1])
+            {
+                newdata = opt[1];
+                int sel_1 = find_idx_in_vals(s_roller_vals[1], s_roller_nvals[1], (newdata / 100) % 10);
+                int sel_2 = find_idx_in_vals(s_roller_vals[2], s_roller_nvals[1], (newdata / 10) % 10);
+                lv_roller_set_selected(s_rollers[1], sel_1, LV_ANIM_OFF);
+                lv_roller_set_selected(s_rollers[2], sel_2, LV_ANIM_OFF);
+            } 
+
+break;
+        }
+
+        default:
+            break;
+    }
+
+    // 持久化到电池数据结构
+        data->setting_items[row - 1] = newdata;
+        update_setting_row_value(row, newdata);
+        // printf(">>> roller setting row(%d) save new data = %ld\n", row, newdata);
+
+                // 更新行上显示的文本
+        if(row == SET_CHEMISTRY)
+        {
+            int ui_index = 0;
+            ui_index = find_ui_index_by_task(data->setting_items[1]);
+            const int32_t* option_ids = get_task_setting(data->setting_items[0]);
+            const char* value_str = GetLanguageString(option_ids[ui_index]);
+            newdata = parse_task_string_to_int32(value_str);
+
+            data->setting_items[1] = newdata;
+            update_setting_row_value(SET_TASK, newdata);
+
+            u16option_ids = get_condition_setting(data->setting_items[0],data->setting_items[1]);
+            if(data->setting_items[0] != btAuto || data->setting_items[0] != btLi5V || data->setting_items[1] != ttDestroy)
+            {
+                if(data->setting_items[3] < u16option_ids[0] || data->setting_items[3] > u16option_ids[1] || u16option_ids[0] == 0)
+                {
+                    
+                    data->setting_items[3] = get_suggested_condition_by_battery_type();
+                }
+                update_setting_row_value(SET_CONDITION, data->setting_items[3]);  
+            }
+                
+        }
+        else if(row == SET_TASK)
+        {
+            if(data->setting_items[1] == ttCharge || data->setting_items[1] == ttDischarge || data->setting_items[1] == ttStorage)
+            {
+                data->setting_items[2] = 1000;
+                update_setting_row_value(SET_CURRENT, data->setting_items[2]);
+            }
+            
+            u16option_ids = get_condition_setting(type,data->setting_items[1]);
+            if(data->setting_items[0] != btAuto || data->setting_items[0] != btLi5V || data->setting_items[1] != ttDestroy)
+            {
+                if(data->setting_items[3] < u16option_ids[0] || data->setting_items[3] > u16option_ids[1] || u16option_ids[0] == 0)
+                {
+                    data->setting_items[3] = get_suggested_condition_by_battery_type();
+                }
+                update_setting_row_value(SET_CONDITION, data->setting_items[3]);
+            }     
+            
+        }
+        
+
+        // 若更改了电池类型（索引 1），需要刷新相关设置行和结束条件
+        if (current_selected_taskrow_idx == SET_CHEMISTRY || current_selected_taskrow_idx == SET_TASK) {
+            batt_data_t* data = get_current_batt_data();
+            if (data) {
+                // 刷新所有设置行的可见性（例如某些类型需要隐藏/显示行）
+                refresh_setting_row_visibility();
+            }
+        }
+        
+
+
+    lv_timer_del(t);
+    s_roller_timer = NULL;
+
+    // lv_refr_now(lv_display_get_default());
+    // vTaskDelay(100 / portTICK_PERIOD_MS);
+
+    // if (setting_sub_container[current_selected_taskrow_idx]) {
+    //     cleanup_roller_state();
+    //     lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
+    // }
+    // cancel_selected_setting_row();
+    // s_roller_row = -1;
+    // s_roller_cnt = 0;
+}
+
+static void calc_digit_range(int32_t min_v, int32_t max_v, int32_t div,
+                             int *lo, int *hi)
+{
+    int32_t min_high = min_v / (div * 10);
+    int32_t max_high = max_v / (div * 10);
+    if (min_high == max_high) {
+        *lo = (min_v / div) % 10;
+        *hi = (max_v / div) % 10;
+    } else {
+        *lo = 0;
+        *hi = 9;
+    }
+}
+/* 返回选项个数；buf 为 "a\nb\nc" 形式；values 存真实值 */
+static int build_digit_opts(int32_t min_v, int32_t max_v, int32_t div,
+                            char *buf, size_t sz,
+                            int32_t *values, int max_cnt)
+{
+    int lo, hi;
+    calc_digit_range(min_v, max_v, div, &lo, &hi);
+
+    int cnt = 0;
+    size_t pos = 0;
+    for (int d = lo; d <= hi && cnt < max_cnt; d++) {
+        values[cnt++] = d;
+        pos += snprintf(buf + pos, sz - pos, "%d\n", d);
+    }
+    if (pos > 0) buf[pos - 1] = '\0';
+    return cnt;
+}
+
+// /* 生成 "0\n1\n2\n..." 到 max 的字符串 */
+static void build_digit_options(char *buf, size_t sz, int from, int to)
+{
+    size_t pos = 0;
+    for (int i = from; i <= to && pos < sz - 4; i++) {
+        pos += snprintf(buf + pos, sz - pos, "%d\n", i);
+    }
+    if (pos > 0) buf[pos - 1] = '\0';
+}
+
+
+static int find_idx_in_vals(const int32_t *vals, int n, int32_t v)
+{
+    for (int k = 0; k < n; k++) if (vals[k] == v) return k;
+    return 0;   // 不在范围内时退回第一项
+}
+
+
+
+/* 任一 roller 变化 → 重置防抖定时器 */
+static void roller_value_changed_cb(lv_event_t *e)
+{
+    if (s_roller_timer) {
+        lv_timer_reset(s_roller_timer);
+    } else {
+        s_roller_timer = lv_timer_create(roller_apply_timer_cb,
+                                         ROLLER_APPLY_DELAY_MS, NULL);
+    }
+}
+/* 单个 roller 创建：options 为 "a\nb\nc" 形式 */
+static lv_obj_t *task_style_create_roller(lv_obj_t *parent,
+                                          const char *options,
+                                          uint32_t cnt,
+                                          uint32_t selected,
+                                          lv_coord_t width)   
+{
+    lv_obj_t *roller = lv_roller_create(parent);
+    lv_obj_add_style(roller, get_bg_style(), 0);
+    lv_obj_add_style(roller, &menu_title_label_style, 0);
+    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(roller, LV_OPA_TRANSP, LV_PART_SELECTED);
+    lv_obj_set_style_border_width(roller, 0, LV_PART_SELECTED);
+
+    lv_roller_set_options(roller, options, LV_ROLLER_MODE_NORMAL);
+    lv_roller_set_visible_row_count(roller, ROLLER_VISIBLE_ROW_CNT);
+    lv_roller_set_selected(roller, selected, LV_ANIM_OFF);
+
+    lv_obj_set_width(roller, width);                                  
+    lv_obj_set_height(roller, ROLLER_VISIBLE_ROW_CNT * ROLLER_ROW_H);
+
+    lv_obj_add_event_cb(roller, roller_value_changed_cb,
+                        LV_EVENT_VALUE_CHANGED, NULL);
+    return roller;
+}
+
+/* 创建宽度为 w、可指定样式的文本标签 */
+static lv_obj_t *create_roller_text_label(lv_obj_t *parent,
+                                          const char *text,
+                                          lv_coord_t w,
+                                          lv_style_t *style,
+                                          bool ignore_layout)
+{
+    lv_obj_t *label = lv_label_create(parent);
+    lv_obj_add_style(label, style, 0);
+    if (ignore_layout) {
+        lv_obj_add_flag(label, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    }
+    lv_obj_set_width(label, w);
+    lv_label_set_text(label, text);
+    return label;
+}
+
+/* 在 base 右侧创建 “.” 分隔标签（白色，宽度 DOT_LABEL_W） */
+static lv_obj_t *create_dot_after(lv_obj_t *parent, lv_obj_t *base)
+{
+    lv_obj_t *dot = create_roller_text_label(parent, ".", DOT_LABEL_W,
+                                             &style_roller_label_white, false);
+    lv_obj_align_to(dot, base, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+    return dot;
+}
+
+/* 在 base 右侧创建单位标签（IGNORE_LAYOUT，可指定黑色/白色样式） */
+static lv_obj_t *create_unit_after(lv_obj_t *parent, lv_obj_t *base,
+                                   const char *text, lv_coord_t w,
+                                   lv_style_t *style)
+{
+    lv_obj_t *label = create_roller_text_label(parent, text, w, style, true);
+    lv_obj_align_to(label, base, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+    return label;
+}
+
+/* 计算 roller 宽度：SUB_LIST_CONTENT_W 扣除后缀宽度后均分 */
+static lv_coord_t calc_roller_width(int roller_cnt, lv_coord_t suffix_w)
+{
+    return (SUB_LIST_CONTENT_W - suffix_w) / roller_cnt;
+}
+
+/* SET_CURRENT / SET_CHG_CURRENT / SET_DISCHG_CURRENT */
+static void create_current_rollers(int row_i, lv_obj_t *parent)
+{
+    batt_data_t *data = get_current_batt_data();
+    layout_type_t layout = com_panel_cfg.layouts[com_panel_cfg.selected];
+    int status = data->setting_items[1];
+
+    eTaskType_t task = (row_i == SET_CHG_CURRENT) ? ttCharge
+                     : (row_i == SET_DISCHG_CURRENT) ? ttDischarge
+                     : (eTaskType_t)status;
+    const uint16_t *opt = get_current_setting(task, layout);
+
+    int32_t cur = data->setting_items[row_i - 1];
+    int cur_int = cur / 1000;
+    int cur_dec = (cur / 100) % 10;
+    int max_int = opt[1] / 1000;
+    if (cur_int > max_int) cur_int = max_int;
+
+    lv_coord_t roller_w = calc_roller_width(2, A_LABEL_W + DOT_LABEL_W);
+
+    char int_opts[64];
+    build_digit_options(int_opts, sizeof(int_opts), 0, max_int);
+
+    s_rollers[0] = task_style_create_roller(parent, int_opts,
+                                            max_int + 1, cur_int, roller_w);
+    lv_obj_align(s_rollers[0], LV_ALIGN_LEFT_MID, 0, 0);
+
+    lv_obj_t *dot = create_dot_after(parent, s_rollers[0]);
+
+    s_rollers[1] = task_style_create_roller(parent,
+        "0\n1\n2\n3\n4\n5\n6\n7\n8\n9", 10, cur_dec, roller_w);
+    lv_obj_align_to(s_rollers[1], dot, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+
+    s_roller_cnt = 2;
+
+    s_unit_label = create_unit_after(parent, s_rollers[1], "A", A_LABEL_W,
+                                     &style_roller_label_black);
+
+    
+}
+
+/* SET_CONDITION */
+static void create_condition_rollers(int row_i, lv_obj_t *parent)
+{
+    batt_data_t *data = get_current_batt_data();
+    int type   = data->setting_items[0];
+    int status = data->setting_items[1];
+    const uint16_t *opt = get_condition_setting(type, status);
+    int32_t vol = data->setting_items[3];
+
+    /* ---- NiMH 充电：-∆mV ---- */
+    if (type == btNiMHCd && status == ttCharge) {
+
+        static const int32_t opts[] = {3,4,5,6,7,8,9,10,11,12,13,14,15,-1};
+        int len = 0;
+        while (opts[len] != -1) len++;
+
+        char buf[256] = {0};
+        size_t pos = 0;
+        for (int i = 0; i < len && pos < sizeof(buf) - 32; i++) {
+            pos += snprintf(buf + pos, sizeof(buf) - pos, "%ld\n", (long)opts[i]);
+        }
+        if (pos > 0) buf[pos - 1] = '\0';
+
+        lv_coord_t w = SUB_LIST_CONTENT_W / 3;
+        int cur = get_task_list_idx(row_i);
+
+        s_rollers[0] = task_style_create_roller(parent, buf, len, cur, w);
+        s_roller_cnt = 1;
+
+        /* 左侧 -∆ 标签 */
+        lv_obj_t *minus_delta = create_roller_text_label(
+            parent, "-\u2206", w, &style_roller_label_black, true);
+        lv_obj_align(minus_delta, LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_align_to(s_rollers[0], minus_delta, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+
+        /* 右侧 mV 单位 */
+        s_unit_label = create_unit_after(parent, s_rollers[0], "mV", w,
+                                         &style_roller_label_black);
+        return;
+    }
+
+    /* ---- 电压：千/百/十位 ---- */
+    char opts[3][32];
+    int  n[3];
+    int  sel[3];
+    int32_t d[3];
+    int32_t vals[3];
+
+    n[0] = build_digit_opts(opt[0], opt[1], 1000,
+                            opts[0], sizeof(opts[0]),
+                            s_roller_vals[0], 10);
+    d[0] = vol / 1000;
+    sel[0] = find_idx_in_vals(s_roller_vals[0], n[0], d[0]);
+
+    n[1] = build_digit_opts(opt[0], opt[1], 100,
+                            opts[1], sizeof(opts[1]),
+                            s_roller_vals[1], 10);
+    d[1] = (vol / 100) % 10;
+    sel[1] = find_idx_in_vals(s_roller_vals[1], n[1], d[1]);
+
+    n[2] = build_digit_opts(opt[0], opt[1], 10,
+                            opts[2], sizeof(opts[2]),
+                            s_roller_vals[2], 10);
+    d[2] = (vol / 10) % 10;
+    sel[2] = find_idx_in_vals(s_roller_vals[2], n[2], d[2]);
+
+    s_roller_nvals[0] = n[0];
+    s_roller_nvals[1] = n[1];
+    s_roller_nvals[2] = n[2];
+
+    // printf("vol=%ld %d %d %d\n", vol, sel[0], sel[1], sel[2]);
+
+    lv_coord_t w = calc_roller_width(3, A_LABEL_W + DOT_LABEL_W);
+
+    s_rollers[0] = task_style_create_roller(parent, opts[0], n[0], sel[0], w);
+    lv_obj_align(s_rollers[0], LV_ALIGN_LEFT_MID, 0, 0);
+
+    lv_obj_t *dot = create_dot_after(parent, s_rollers[0]);
+
+    s_rollers[1] = task_style_create_roller(parent, opts[1], n[1], sel[1], w);
+    lv_obj_align_to(s_rollers[1], dot, LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+
+    s_rollers[2] = task_style_create_roller(parent, opts[2], n[2], sel[2], w);
+    lv_obj_align_to(s_rollers[2], s_rollers[1], LV_ALIGN_OUT_RIGHT_MID, 0, 0);
+
+    s_roller_cnt = 3;
+
+    /* V 单位靠右 */
+    s_unit_label = create_unit_after(parent, s_rollers[2], "V", A_LABEL_W,
+                                     &style_roller_label_black);
+
+    
+}
+
+
+/* SET_CHEMISTRY / SET_TASK / SET_CYC */
+static void create_enum_roller(int row_i, lv_obj_t *parent)
+{
+    const int32_t *opts;
+    if (row_i == SET_CHEMISTRY) {
+        opts = tasksetting_display_rows[SET_CHEMISTRY].sub_texts;
+    } else if (row_i == SET_TASK) {
+        batt_data_t *data = get_current_batt_data();
+        opts = get_task_setting(data->setting_items[0]);
+    } else {
+        opts = tasksetting_display_rows[SET_CYC].sub_texts;
+    }
+
+    int len = 0;
+    while (opts[len] != -1) len++;
+
+    char buf[256] = {0};
+    size_t pos = 0;
+    for (int i = 0; i < len && pos < sizeof(buf) - 32; i++) {
+        const char *s = (row_i == SET_CYC)
+                      ? NULL
+                      : GetLanguageString(opts[i]);
+        if (s) {
+            pos += snprintf(buf + pos, sizeof(buf) - pos, "%s\n", s);
+        } else {
+            pos += snprintf(buf + pos, sizeof(buf) - pos, "%ld\n", (long)opts[i]);
+        }
+    }
+    if (pos > 0) buf[pos - 1] = '\0';
+
+    int cur = get_task_list_idx(row_i);
+    s_rollers[0] = task_style_create_roller(parent, buf, len, cur,
+                                            SUB_LIST_CONTENT_W);
+    lv_obj_align(s_rollers[0], LV_ALIGN_CENTER, 0, 0);
+    s_roller_cnt = 1;
+
+}
+
+
+
+static void task_style_update_highlight_bar(void)
+{
+    if (!s_highlight_bar || !lv_obj_is_valid(s_highlight_bar)) return;
+    if (s_roller_cnt <= 0) return;
+    for (int k = 0; k < s_roller_cnt; k++) {
+        if (!s_rollers[k] || !lv_obj_is_valid(s_rollers[k])) return;
+    }
+
+    lv_obj_t *parent = lv_obj_get_parent(s_highlight_bar);
+    lv_obj_update_layout(parent);
+
+    /* 用内容区坐标，而不是外框, 去除影响： 父对象 item_list 的 border + pad：menu_sub_list_style 里的 border_width 4，可能的 pad_row/pad_column ，roller 自身的 border + pad */
+    lv_area_t first, last;
+    lv_obj_get_content_coords(s_rollers[0], &first);
+    lv_obj_get_content_coords(s_rollers[s_roller_cnt - 1], &last);
+
+    /* 中间行中心 = 内容区垂直中心 */
+    lv_coord_t content_h = first.y2 - first.y1 + 1;
+    lv_coord_t row_h     = content_h / ROLLER_VISIBLE_ROW_CNT;
+    lv_coord_t y_center  = first.y1 + content_h / 2;
+
+    // lv_area_t bar_area = {
+    //     .x1 = first.x1 + 2,
+    //     .x2 = last.x2  - 2,
+    //     .y1 = y_center - row_h / 2,
+    //     .y2 = y_center + row_h / 2 - 1,
+    // };
+    /* 横向：从第一个 roller 左，到 A 的左（含 .） */
+    lv_coord_t x1 = first.x1;
+    lv_coord_t x2;
+    if (s_unit_label && lv_obj_is_valid(s_unit_label)) {
+        lv_area_t a_coords;
+        lv_obj_get_coords(s_unit_label, &a_coords);
+        x2 = a_coords.x1 - 1;
+    } else {
+        x2 = last.x2;
+    }
+
+    lv_area_t bar_area = {
+        .x1 = x1,
+        .x2 = x2,
+        .y1 = y_center - row_h / 2,
+        .y2 = y_center + row_h / 2 - 1,
+    };
+
+    /* 父内容区左上角，作为 set_pos 的基准 */
+    lv_area_t parent_content;
+    lv_obj_get_content_coords(parent, &parent_content);
+    lv_area_move(&bar_area, -parent_content.x1, -parent_content.y1);
+
+    lv_obj_set_pos(s_highlight_bar, bar_area.x1, bar_area.y1);
+    lv_obj_set_size(s_highlight_bar,
+        bar_area.x2 - bar_area.x1 + 1,
+        bar_area.y2 - bar_area.y1 + 1);
+    // lv_obj_set_size(s_highlight_bar,
+    //     123 - 4*2,
+    //     bar_area.y2 - bar_area.y1 + 1);
+
+}
+
+static lv_obj_t *task_style_create_highlight_bar(lv_obj_t *parent)
+{
+    lv_obj_t *bar = lv_obj_create(parent);
+    lv_obj_remove_style_all(bar);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_IGNORE_LAYOUT);   //脱离 flex 管理
+    lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(bar, COLOR_0066FF, 0);
+    lv_obj_set_style_bg_opa(bar, LV_OPA_100, 0);       
+    // lv_obj_set_style_radius(bar, 8, 0);
+    lv_obj_set_style_border_width(bar, 0, 0);
+
+
+// lv_obj_t *l = lv_label_create(bar);
+// lv_obj_set_style_border_width(l, 1, 0);
+// lv_label_set_text(l, ".");
+// lv_obj_set_style_text_color(l, COLOR_FFFFFF, 0);
+// lv_obj_center(l);
+
+
+    return bar;
+}
+
+
+/**
+ * @brief 创建菜单页面子列表、任务设置子列表
+ * @param row_i 父列表的点击行索引
+ * @return 返回 子列表
+ */
+static lv_obj_t* add_item_list_roller(int row_i)
+{
+    lv_obj_t* item_list = setting_sub_container[row_i];
+    if (item_list != NULL && lv_obj_is_valid(item_list)) return NULL;
+    if (item_list) lv_delete_layout(&item_list);
+
+    layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];
+
+    item_list = task_style_create_sub_list(s_root, g_current_layout);
+
+    /* 清空 roller 状态 */
+    s_roller_row = row_i;
+    s_roller_cnt = 0;
+    for (int k = 0; k < 3; k++) s_rollers[k] = NULL;
+
+    //高亮条
+    s_highlight_bar = task_style_create_highlight_bar(item_list);
+
+    if (row_i == SET_CURRENT || row_i == SET_CHG_CURRENT || row_i == SET_DISCHG_CURRENT) {
+        create_current_rollers(row_i, item_list);
+    } else if (row_i == SET_CONDITION) {
+        create_condition_rollers(row_i, item_list);
+    } else {
+        create_enum_roller(row_i, item_list);
+    }
+
+    //高亮条定位
+    task_style_update_highlight_bar();   
+
 
     return item_list;
 }
@@ -890,18 +1757,6 @@ static void monitor_main_list_scroll_event_cb(lv_event_t *e)
         // 强制归零，防止弹性回弹残留
         lv_obj_scroll_to_y(obj, 0, LV_ANIM_OFF);
     }
-    
-    // else if (code == LV_EVENT_SCROLL){
-    //   // printf("-》》》 Scrolling, current_selected_taskrow_idx=%d \n", current_selected_taskrow_idx);
-    //     //显示子列表时，需要删除子列表
-    //     if (current_selected_taskrow_idx > 0 && setting_sub_container[current_selected_taskrow_idx]){
-    //         lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
-
-    //         cancel_selected_setting_row();
-    //     }
-    // }
-
-
 }
 
 
@@ -1064,7 +1919,6 @@ static void row_click_event_cb(lv_event_t *e)
 
             if(g_batt_data[battI].BatteryLoad)
             {
-                printf("start slave work task");
                 // set_slave_work_task(com_panel_cfg.selected,com_panel_cfg.current_batt_idx,TaskContent);
             }
 
@@ -1093,6 +1947,7 @@ static void row_click_event_cb(lv_event_t *e)
                 printf(">>> delete old_list\n");
                 // 如果已经可见，滑出并隐藏
                 cancel_selected_setting_row();
+                cleanup_roller_state();
                 lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
                 return;
             }
@@ -1102,8 +1957,16 @@ static void row_click_event_cb(lv_event_t *e)
         // ---------- 3. 创建并展开新行 ----------
         // 获取当前行的子容器
         if (!clicked_list) {
-            // printf(">>> first build setting_item_list\n");
-            setting_sub_container[row_i] = add_item_list(row_i);
+            printf(">>> first build setting_item_list (true=1)%d\n", is_create_by_list_btn);
+
+            if (is_create_by_list_btn){
+                //使用 lv_list_add_button 创建子项列表
+                setting_sub_container[row_i] = add_item_list(row_i);
+            }else{
+                //roller item list
+                setting_sub_container[row_i] = add_item_list_roller(row_i);
+            }
+            
             clicked_list = setting_sub_container[row_i];
         }
 
@@ -1116,6 +1979,7 @@ static void row_click_event_cb(lv_event_t *e)
     }
 }
 
+
 static void setting_panel_back_cb(lv_event_t *e)
 {
     lv_event_code_t code = lv_event_get_code(e);
@@ -1125,6 +1989,7 @@ static void setting_panel_back_cb(lv_event_t *e)
 
         //显示子列表时退出，需要删除子列表
         if (setting_sub_container[current_selected_taskrow_idx]){
+            cleanup_roller_state();
             lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
         }
         lv_delete_layout(&s_root);
@@ -1133,7 +1998,6 @@ static void setting_panel_back_cb(lv_event_t *e)
     }
 
 }
-
 
 static void monitor_scroll_event_cb(lv_event_t *e)
 {
@@ -1145,13 +2009,13 @@ static void monitor_scroll_event_cb(lv_event_t *e)
         // printf("-》》》 Scrolling, current_selected_taskrow_idx=%d \n", current_selected_taskrow_idx);
         //显示子列表时，需要删除子列表
         if (current_selected_taskrow_idx > 0 && setting_sub_container[current_selected_taskrow_idx]){
+            cleanup_roller_state();
             lv_delete_layout(&setting_sub_container[current_selected_taskrow_idx]);
 
             cancel_selected_setting_row();
         }
-        
-
     }
+
 }
 
 /* ------------------------------------------------------------------ */
@@ -1162,190 +2026,65 @@ static void monitor_scroll_event_cb(lv_event_t *e)
 lv_obj_t *task_panel_create(lv_obj_t *parent)
 {
     if (!parent) parent = lv_scr_act();
-    
-    s_root = lv_obj_create(parent);
-    lv_obj_set_size(s_root, lv_pct(100), lv_pct(100));
-    lv_obj_add_style(s_root, get_bg_style(), 0);
-    lv_obj_clear_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_style_bg_color(s_root, COLOR_CLEAR, 0);
-    lv_obj_set_style_bg_opa(s_root, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_pad_all(s_root, SCREEN_PAD, 0);
-    lv_obj_set_scrollbar_mode(s_root, LV_SCROLLBAR_MODE_OFF);
-    lv_obj_align(s_root, LV_ALIGN_CENTER, 0, 0);
-    //设置变换支点到右上角，想让支点在左上角，就改成 (-bg_w/2, -bg_h/2)；想右下角就 (bg_w/2, bg_h/2)
-    lv_obj_set_style_transform_pivot_x(s_root,  320, 0);    // 向右 → 右边缘 bg_w / 2
-    lv_obj_set_style_transform_pivot_y(s_root,  -240, 0);   // 向上 → 上边缘 -bg_h / 2
 
-    
+    s_root = task_style_create_root(parent);
+    // // pivot 依赖屏幕尺寸，留 create
+    // lv_obj_set_style_transform_pivot_x(s_root, 320, 0);
+    // lv_obj_set_style_transform_pivot_y(s_root, -240, 0);
+
     layout_type_t g_current_layout = com_panel_cfg.layouts[com_panel_cfg.selected];
+
     int idx_max = g_current_layout == LAYOUT_VER ? 4 : 2;
     int ui_batt_idx = com_panel_cfg.current_batt_idx - (com_panel_cfg.selected * MAX_BATT_CNT_IN_COM) - (g_current_layout == LAYOUT_VER ? 0 : 4);
 
-    //避免 bar_row 透出底层对象
-    lv_obj_t* obj = lv_obj_create(s_root);
-    lv_obj_set_size(obj, 
-        g_current_layout == LAYOUT_VER ? 320-SCREEN_PAD*2 : SCREEN_PAD+LINE_H+10, 
-        g_current_layout == LAYOUT_VER ? SCREEN_PAD+LINE_H+10 : HOR_ITEM_LIST_H); //pad+h+圆角10
-        lv_obj_add_style(obj, get_bg_style(), 0);
-    lv_obj_set_style_bg_color(obj, COLOR_000000, 0);
-    lv_obj_align(obj, g_current_layout == LAYOUT_VER ? LV_ALIGN_TOP_MID : LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_t* obj = task_style_create_bar_bg(s_root, g_current_layout);
+    lv_obj_t* bar_row = task_style_create_bar_row(obj, g_current_layout);
 
-    lv_obj_t* bar_row = lv_obj_create(obj);
-    lv_obj_set_size(bar_row, 
-        g_current_layout == LAYOUT_VER ? 320-SCREEN_PAD*2 : LINE_H, 
-        g_current_layout == LAYOUT_VER ? LINE_H : HOR_ITEM_LIST_H);
-    lv_obj_align(bar_row, g_current_layout == LAYOUT_VER ? LV_ALIGN_TOP_MID : LV_ALIGN_RIGHT_MID, 0, 0);
-    lv_obj_add_style(bar_row, get_bg_style(), 0);
-    lv_obj_set_style_bg_color(bar_row, COLOR_CLEAR, 0);
-    lv_obj_set_style_bg_opa(bar_row, LV_OPA_TRANSP, 0);
-
-    lv_obj_set_style_pad_column(bar_row, g_current_layout == LAYOUT_VER ? 40 : 0, 0);
-    lv_obj_set_style_pad_row(bar_row, g_current_layout == LAYOUT_VER ? 0 : 32, 0);
-
-    lv_obj_set_style_pad_left(bar_row, g_current_layout == LAYOUT_VER ? 18 : 0, 0);
-    lv_obj_set_style_pad_right(bar_row, g_current_layout == LAYOUT_VER ? 18 : 0, 0);
-    lv_obj_set_style_pad_top(bar_row, g_current_layout == LAYOUT_VER ? 0 : 14, 0);
-    lv_obj_set_style_pad_bottom(bar_row, g_current_layout == LAYOUT_VER ? 0 : 68, 0);
-
-    lv_obj_set_grid_dsc_array(bar_row, 
-        get_batt_comp_col_dsc(g_current_layout == LAYOUT_VER ? 4 : 1), 
-        get_batt_comp_col_dsc(g_current_layout == LAYOUT_VER ? 1 : 2));
-
-        
-    for(int batt_idx = 0; batt_idx < idx_max; batt_idx++){
-        lv_obj_t *item = lv_obj_create(bar_row);
-        lv_obj_add_style(item, get_bg_style(), 0);
-        lv_obj_set_style_bg_color(item, 
-            batt_idx == ui_batt_idx ? COLOR_FFFFFF : COLOR_4D4D4D,
-             0);
-        lv_obj_set_grid_cell(item, 
-            LV_GRID_ALIGN_STRETCH,  g_current_layout == LAYOUT_VER ? batt_idx : 0, 1, 
-            LV_GRID_ALIGN_STRETCH,  g_current_layout == LAYOUT_VER ? 0 : batt_idx, 1);
+    for (int batt_idx = 0; batt_idx < idx_max; batt_idx++) {
+        task_style_create_bar_item(bar_row, batt_idx == ui_batt_idx,
+            g_current_layout == LAYOUT_VER ? batt_idx : 0,
+            g_current_layout == LAYOUT_VER ? 0 : batt_idx);
     }
 
-    lv_obj_t* content_bg = lv_obj_create(s_root);
-    lv_obj_add_style(content_bg, get_bg_style(), 0);
-    lv_obj_set_style_bg_color(content_bg, COLOR_FFFFFF, 0); 
-    lv_obj_set_scrollbar_mode(content_bg, LV_SCROLLBAR_MODE_OFF); 
-    lv_obj_set_style_radius(content_bg, RADIUS, 0);
-    lv_obj_set_style_clip_corner(content_bg, true, 0);
-    lv_obj_set_style_pad_row(content_bg, 0, 0);
-    if (g_current_layout == LAYOUT_VER) {
-        lv_obj_set_size(content_bg, 320-SCREEN_PAD*2, VER_ITEM_LIST_H);    //320-4,240-4-4                   
-        lv_obj_align(content_bg, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_t* content_bg = task_style_create_content_bg(s_root, g_current_layout);
 
-    }else{
-        lv_obj_set_size(content_bg, 320-SCREEN_PAD*3-LINE_H, HOR_ITEM_LIST_H);    //320-4-4,240-4             
-        lv_obj_align(content_bg, LV_ALIGN_LEFT_MID, 0, 0);
-    }
+    setting_mainlist[0].row_cont = task_style_create_title_row(content_bg);
 
-    setting_mainlist[0].row_cont = lv_obj_create(content_bg);
-    lv_obj_add_style(setting_mainlist[0].row_cont, get_bg_style(), 0);
-    lv_obj_set_size(setting_mainlist[0].row_cont, lv_pct(100), TITLE_ROW_H);
-    lv_obj_set_style_bg_color(setting_mainlist[0].row_cont, COLOR_F2F2F2, 0);
-    lv_obj_set_style_bg_opa(setting_mainlist[0].row_cont, LV_OPA_100, 0);
-    lv_obj_align(setting_mainlist[0].row_cont, LV_ALIGN_TOP_MID, 0, 0);
-    lv_obj_set_flex_flow(setting_mainlist[0].row_cont, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(setting_mainlist[0].row_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_left(setting_mainlist[0].row_cont, 7, 0);                  //title_img 与父级间距
-    lv_obj_set_style_pad_right(setting_mainlist[0].row_cont, 35, 0); 
-    lv_obj_clear_flag(setting_mainlist[0].row_cont, LV_OBJ_FLAG_CLICK_FOCUSABLE);    // 清除焦点事件，绑定点击回调
+    setting_mainlist[0].title_img =
+        task_style_create_title_icon(setting_mainlist[0].row_cont,
+                                     tasksetting_display_rows[0].main_img);
+    lv_obj_add_event_cb(setting_mainlist[0].title_img,
+                        setting_panel_back_cb, LV_EVENT_ALL, NULL);
 
-    // 图像
-    setting_mainlist[0].title_img = lv_image_create(setting_mainlist[0].row_cont);
-    lv_obj_set_style_image_recolor_opa(setting_mainlist[0].title_img, LV_OPA_COVER, 0);
-    lv_img_set_src(setting_mainlist[0].title_img, tasksetting_display_rows[0].main_img);
-    lv_obj_set_style_img_recolor(setting_mainlist[0].title_img, COLOR_808080, 0);
-    lv_obj_set_style_translate_x(setting_mainlist[0].title_img, -7, 0);
-    // lv_image_set_inner_align(setting_mainlist[0].title_img, LV_IMAGE_ALIGN_LEFT_MID);   //调整内容层：实际的图像像素，它在对象内部的显示位置
-    //扩大点击范围
-    lv_obj_set_style_pad_left(setting_mainlist[0].title_img, 15, 0);
-    lv_obj_set_style_pad_right(setting_mainlist[0].title_img, 15, 0);
-    lv_obj_set_style_pad_top(setting_mainlist[0].title_img, 12, 0);
-    lv_obj_set_style_pad_bottom(setting_mainlist[0].title_img, 12, 0);
+    setting_mainlist[0].title_label =
+        task_style_create_title_label(setting_mainlist[0].row_cont,
+            GetLanguageString(tasksetting_display_rows[0].main_text));
 
-    lv_obj_add_flag(setting_mainlist[0].title_img, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(setting_mainlist[0].title_img, setting_panel_back_cb, LV_EVENT_ALL, NULL);
+    task_setting_text_cont = task_style_create_scroll_list(content_bg, g_current_layout);
+    lv_obj_add_event_cb(task_setting_text_cont, monitor_scroll_event_cb,
+                        LV_EVENT_SCROLL, NULL);
 
-
-    // 标题
-    setting_mainlist[0].title_label = lv_label_create(setting_mainlist[0].row_cont);
-    lv_obj_set_style_text_color(setting_mainlist[0].title_label, COLOR_333333, 0);
-    lv_obj_set_style_text_font(setting_mainlist[0].title_label, &font_isdt_c8pro_18_2, 0);
-    lv_obj_set_style_text_align(setting_mainlist[0].title_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_pad_right(setting_mainlist[0].title_label, 23, 0);
-    lv_label_set_text(setting_mainlist[0].title_label, GetLanguageString(tasksetting_display_rows[0].main_text));
-    lv_obj_set_flex_grow(setting_mainlist[0].title_label, 1);
-
-
-    // 文本行容器（可滚动）: 父容器使用 Flex 布局支持滚动
-    task_setting_text_cont = lv_obj_create(content_bg);
-    lv_obj_add_style(task_setting_text_cont, get_bg_style(), 0);
-    lv_obj_set_style_bg_color(task_setting_text_cont, COLOR_CLEAR, 0);
-    lv_obj_set_style_bg_opa(task_setting_text_cont, LV_OPA_TRANSP, 0);
-    lv_obj_set_scrollbar_mode(task_setting_text_cont, LV_SCROLLBAR_MODE_OFF); 
-    lv_obj_set_style_clip_corner(task_setting_text_cont, true, 0);
-    lv_obj_set_style_pad_row(task_setting_text_cont, 0, 0);
-    lv_obj_set_flex_flow(task_setting_text_cont, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align( task_setting_text_cont,  LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_align(task_setting_text_cont, LV_ALIGN_TOP_MID, 0, TITLE_ROW_H);
-    lv_obj_set_size(task_setting_text_cont, 
-        lv_pct(100), 
-        g_current_layout == LAYOUT_VER ? VER_ITEM_LIST_H-TITLE_ROW_H : HOR_ITEM_LIST_H-TITLE_ROW_H);  //可视高度=实际高度 - 标题行高度37
-    lv_obj_add_event_cb(task_setting_text_cont, monitor_scroll_event_cb, LV_EVENT_SCROLL, NULL);
-
-    // 循环创建
     for (int i = 1; i < MAX_SETTING_ROW_COUNT; i++) {
-        setting_mainlist[i].row_cont = lv_obj_create(task_setting_text_cont);
-        lv_obj_set_size(setting_mainlist[i].row_cont, lv_pct(100), 41); 
-        lv_obj_add_style(setting_mainlist[i].row_cont, get_bg_style(), 0);
-        lv_obj_set_style_bg_color(setting_mainlist[i].row_cont, COLOR_CLEAR, 0);
-        lv_obj_set_style_bg_opa(setting_mainlist[i].row_cont, LV_OPA_TRANSP, 0);
-        lv_obj_set_flex_flow(setting_mainlist[i].row_cont, LV_FLEX_FLOW_ROW);
-        lv_obj_set_flex_align(setting_mainlist[i].row_cont, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_set_style_pad_left(setting_mainlist[i].row_cont, 9, 0);
-        lv_obj_set_style_pad_right(setting_mainlist[i].row_cont, 9, 0);
-        lv_obj_set_style_pad_column(setting_mainlist[i].row_cont, 0, 0);
+        setting_mainlist[i].row_cont = task_style_create_row_cont(task_setting_text_cont);
+        lv_obj_set_user_data(setting_mainlist[i].row_cont, (void*)(intptr_t)i);
+        lv_obj_add_event_cb(setting_mainlist[i].row_cont, row_click_event_cb,
+                            LV_EVENT_ALL, NULL);
 
-        lv_obj_clear_flag(setting_mainlist[i].row_cont, LV_OBJ_FLAG_CLICK_FOCUSABLE); //滚动时不触发焦点事件 LV_EVENT_FOCUSED
-        lv_obj_set_user_data(setting_mainlist[i].row_cont, (void*)(intptr_t)i);//使用 intptr_t 保证可移植性
-        lv_obj_add_event_cb(setting_mainlist[i].row_cont, row_click_event_cb, LV_EVENT_ALL, NULL);
+        setting_mainlist[i].title_img =
+            task_style_create_row_icon(setting_mainlist[i].row_cont,
+                                       tasksetting_display_rows[i].main_img);
 
-        // --- 图像 ---
-        setting_mainlist[i].title_img = lv_image_create(setting_mainlist[i].row_cont);
-        lv_image_set_src(setting_mainlist[i].title_img, tasksetting_display_rows[i].main_img);
-        lv_obj_set_style_image_recolor_opa(setting_mainlist[i].title_img, LV_OPA_COVER, 0);
-        lv_obj_set_style_image_recolor(setting_mainlist[i].title_img, COLOR_4D4D4D, 0);
-        lv_obj_set_style_margin_right(setting_mainlist[i].title_img, 15, 0);
+        setting_mainlist[i].title_label =
+            task_style_create_row_title_label(setting_mainlist[i].row_cont,
+                GetLanguageString(tasksetting_display_rows[i].main_text));
 
-        // --- 文本标签 1 ---
-        setting_mainlist[i].title_label = lv_label_create(setting_mainlist[i].row_cont);
-        lv_obj_set_style_text_color(setting_mainlist[i].title_label, COLOR_4D4D4D, 0);
-        lv_label_set_text(setting_mainlist[i].title_label, GetLanguageString(tasksetting_display_rows[i].main_text));
-        lv_obj_set_style_text_font(setting_mainlist[i].title_label, &font_isdt_c8pro_18_2, 0);
-        lv_obj_set_flex_grow(setting_mainlist[i].title_label, 1); // 撑满剩余空间 → 右侧元素自动贴右
-        if (GetCurrentLanguage() == LANGUAGE_SPA && i == SET_CONDITION)
-            lv_obj_set_style_text_letter_space(setting_mainlist[i].title_label, -1, 0); // 缩小字间距
-
-
-        if(i != MAX_SETTING_ROW_COUNT-1){
-            // // --- 文本标签 2 ---
-            setting_mainlist[i].value_label = lv_label_create(setting_mainlist[i].row_cont);
-            lv_obj_set_style_text_color(setting_mainlist[i].value_label, COLOR_000000, 0);
-            lv_label_set_text(setting_mainlist[i].value_label, "--");
-            lv_obj_set_style_text_font(setting_mainlist[i].value_label, &font_isdt_c8pro_18_2, 0);
-            lv_obj_set_style_margin_right(setting_mainlist[i].value_label, 9, 0);  
-
-            lv_obj_t* right_arrow = lv_image_create(setting_mainlist[i].row_cont);
-            lv_image_set_src(right_arrow, &img_right_arrow);
-            lv_obj_set_style_image_recolor_opa(right_arrow, LV_OPA_COVER, 0);
-            lv_obj_set_style_image_recolor(right_arrow, COLOR_000000, 0);
+        if (i != MAX_SETTING_ROW_COUNT - 1) {
+            setting_mainlist[i].value_label =
+                task_style_create_row_value_label(setting_mainlist[i].row_cont);
+            task_style_create_row_arrow(setting_mainlist[i].row_cont);
         }
-
     }
 
     refresh_setting_row_visibility();
-
     return s_root;
-
 }

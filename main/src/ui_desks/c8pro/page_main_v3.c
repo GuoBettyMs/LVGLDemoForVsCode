@@ -45,7 +45,7 @@ ui_data_t g_ui_data = {
 };
 
 int32_t menu_items_data[5] = {0,0,0,0,0};       //0-音量(0低1中2高);1-背光(0关1低2中3高);2-容量限制(0关1开);3-激活充电(0关1开);4-语言(0英1简体2繁体3日语4德语5法6西班牙7俄)
-
+bool is_create_by_list_btn = false;             //task panel 的 itemlist 是否使用 list_btn 创建
 
 static lv_obj_t *menu_tab_mask;
 static lv_obj_t *menu_tab_bg;
@@ -107,7 +107,626 @@ void lv_delete_layout(lv_obj_t **layout)
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* style objects                                                      */
+/* ------------------------------------------------------------------ */
 
+lv_style_t info_bg_style;
+lv_style_t info_ver_content_bg_style;
+lv_style_t info_hor_content_bg_style;
+lv_style_t info_ver_bar_row_style;
+lv_style_t info_hor_bar_row_style;
+lv_style_t info_title_icon_style;
+ lv_style_t info_bar_row_ver_style;
+ lv_style_t info_bar_row_hor_style;
+
+ lv_style_t info_content_bg_style;
+ lv_style_t info_title_name_cont_style;
+
+ lv_style_t info_setting_btn_style;
+
+ lv_style_t info_setting_img_style;
+ lv_style_t info_content_cont_style;
+ lv_style_t info_info_grid_style;
+ lv_style_t info_label_style;
+ lv_style_t info_chart_placeholder_style;
+
+ lv_style_t info_chart_main_style;
+ lv_style_t info_chart_indicator_style;
+ lv_style_t info_chart_scrollbar_style;
+ lv_style_t info_chart_items_style;
+
+static void info_style_init(void)
+{
+    
+    lv_coord_t w = lv_display_get_horizontal_resolution(NULL);
+    lv_coord_t h = lv_display_get_vertical_resolution(NULL);
+
+    lv_style_init(&info_bg_style);
+    lv_style_set_size(&info_bg_style, w, h);
+    lv_style_set_bg_color(&info_bg_style, COLOR_CLEAR);
+    lv_style_set_bg_opa(&info_bg_style, LV_OPA_TRANSP);
+    lv_style_set_border_opa(&info_bg_style, LV_OPA_TRANSP); //边框透明
+    lv_style_set_border_width(&info_bg_style,0);
+    lv_style_set_radius(&info_bg_style, 0);
+    lv_style_set_pad_all(&info_bg_style, 2);
+    lv_style_set_margin_all(&info_bg_style, 0);
+    lv_style_set_align(&info_bg_style, LV_ALIGN_CENTER);
+    
+    lv_style_init(&info_title_icon_style);
+    lv_style_set_image_recolor(&info_title_icon_style, COLOR_808080);
+    lv_style_set_image_recolor_opa(&info_title_icon_style,LV_OPA_COVER);
+    lv_style_set_pad_top(&info_title_icon_style,12);
+    lv_style_set_pad_bottom(&info_title_icon_style,12);
+    lv_style_set_pad_left(&info_title_icon_style,15);
+    lv_style_set_pad_right(&info_title_icon_style,15);
+
+    /* bar_row：VER */
+    lv_style_init(&info_bar_row_ver_style);
+    lv_style_set_size(&info_bar_row_ver_style, 316, 2);
+    lv_style_set_align(&info_bar_row_ver_style, LV_ALIGN_TOP_MID);
+    lv_style_set_bg_color(&info_bar_row_ver_style, COLOR_CLEAR);
+    lv_style_set_bg_opa(&info_bar_row_ver_style, LV_OPA_TRANSP);
+    lv_style_set_pad_column(&info_bar_row_ver_style, 40);
+    lv_style_set_pad_row(&info_bar_row_ver_style, 0);
+    lv_style_set_pad_left(&info_bar_row_ver_style, 18);
+    lv_style_set_pad_right(&info_bar_row_ver_style, 18);
+    lv_style_set_pad_top(&info_bar_row_ver_style, 0);
+    lv_style_set_pad_bottom(&info_bar_row_ver_style, 0);
+
+    /* bar_row：HOR */
+    lv_style_init(&info_bar_row_hor_style);
+    lv_style_set_size(&info_bar_row_hor_style, 2, 236);
+    lv_style_set_align(&info_bar_row_hor_style, LV_ALIGN_RIGHT_MID);
+    lv_style_set_bg_color(&info_bar_row_hor_style, COLOR_CLEAR);
+    lv_style_set_bg_opa(&info_bar_row_hor_style, LV_OPA_TRANSP);
+    lv_style_set_pad_column(&info_bar_row_hor_style, 0);
+    lv_style_set_pad_row(&info_bar_row_hor_style, 32);
+    lv_style_set_pad_left(&info_bar_row_hor_style, 0);
+    lv_style_set_pad_right(&info_bar_row_hor_style, 0);
+    lv_style_set_pad_top(&info_bar_row_hor_style, 14);
+    lv_style_set_pad_bottom(&info_bar_row_hor_style, 68);
+
+
+/* content_bg：公共视觉属性，size/align 由 create 按 layout 设 */
+lv_style_init(&info_content_bg_style);
+lv_style_set_bg_color(&info_content_bg_style, COLOR_FFFFFF);
+lv_style_set_bg_opa(&info_content_bg_style, LV_OPA_COVER);
+lv_style_set_radius(&info_content_bg_style, 10);
+lv_style_set_clip_corner(&info_content_bg_style, true);
+lv_style_set_pad_row(&info_content_bg_style, 0);
+
+    /* 标题中间 name+value 容器 */
+    lv_style_init(&info_title_name_cont_style);
+    lv_style_set_size(&info_title_name_cont_style, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_style_set_bg_opa(&info_title_name_cont_style, LV_OPA_TRANSP);
+    lv_style_set_border_opa(&info_title_name_cont_style, LV_OPA_TRANSP);
+    lv_style_set_border_width(&info_title_name_cont_style, 0);
+    lv_style_set_pad_all(&info_title_name_cont_style, 0);
+    lv_style_set_pad_column(&info_title_name_cont_style, 2);
+    lv_style_set_flex_flow(&info_title_name_cont_style, LV_FLEX_FLOW_ROW);
+    lv_style_set_flex_main_place(&info_title_name_cont_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_cross_place(&info_title_name_cont_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&info_title_name_cont_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_align(&info_title_name_cont_style, LV_ALIGN_CENTER);
+
+
+    /* 标题右侧设置按钮 */
+    lv_style_init(&info_setting_btn_style);
+    lv_style_set_size(&info_setting_btn_style, 25, 24);
+    lv_style_set_align(&info_setting_btn_style, LV_ALIGN_RIGHT_MID);
+    lv_style_set_translate_x(&info_setting_btn_style, -7);
+    lv_style_set_radius(&info_setting_btn_style, 6);
+    lv_style_set_bg_color(&info_setting_btn_style, COLOR_FFFFFF);
+    lv_style_set_bg_opa(&info_setting_btn_style, LV_OPA_COVER);
+    lv_style_set_border_color(&info_setting_btn_style, COLOR_7F7F7F);
+    lv_style_set_border_opa(&info_setting_btn_style, LV_OPA_COVER);
+    lv_style_set_border_width(&info_setting_btn_style, 1);
+
+    lv_style_init(&info_setting_img_style);
+    lv_style_set_image_recolor(&info_setting_img_style, COLOR_262626);
+    lv_style_set_image_recolor_opa(&info_setting_img_style,LV_OPA_COVER);
+    lv_style_set_align(&info_setting_img_style, LV_ALIGN_CENTER);
+
+    /* 内容区外层 cont：白底 + 上边框 + 内边距 */
+    lv_style_init(&info_content_cont_style);
+    lv_style_set_bg_color(&info_content_cont_style, COLOR_FFFFFF);
+    lv_style_set_bg_opa(&info_content_cont_style, LV_OPA_COVER);
+    lv_style_set_pad_left(&info_content_cont_style, 15);
+    lv_style_set_pad_right(&info_content_cont_style, 15);
+    lv_style_set_pad_bottom(&info_content_cont_style, 10);
+    lv_style_set_pad_top(&info_content_cont_style, 0);
+    lv_style_set_border_color(&info_content_cont_style, COLOR_CCCCCC);
+    lv_style_set_border_opa(&info_content_cont_style, LV_OPA_COVER);
+    lv_style_set_border_width(&info_content_cont_style, 1);
+    lv_style_set_border_side(&info_content_cont_style, LV_BORDER_SIDE_TOP);
+    lv_style_set_margin_all(&info_content_cont_style, 0);
+    lv_style_set_align(&info_content_cont_style, LV_ALIGN_TOP_MID);
+    lv_style_set_translate_y(&info_content_cont_style, 37);
+
+    /* 3 列 grid 文本区 */
+    lv_style_init(&info_info_grid_style);
+    lv_style_set_size(&info_info_grid_style, lv_pct(100), 172);
+        lv_style_set_pad_all(&info_info_grid_style, 0);
+    lv_style_set_margin_all(&info_info_grid_style, 0);
+    lv_style_set_bg_opa(&info_info_grid_style, LV_OPA_TRANSP);
+    lv_style_set_border_opa(&info_info_grid_style, LV_OPA_TRANSP);
+    lv_style_set_border_width(&info_info_grid_style, 0);
+    lv_style_set_align(&info_info_grid_style, LV_ALIGN_TOP_LEFT);
+    lv_style_set_translate_y(&info_info_grid_style, 5);
+
+    /* info 行文字：统一字体 */
+    lv_style_init(&info_label_style);
+    lv_style_set_text_font(&info_label_style, &font_isdtyahei_18_2);
+
+    /* 图表占位容器 */
+    lv_style_init(&info_chart_placeholder_style);
+    lv_style_set_size(&info_chart_placeholder_style, lv_pct(100), 50);
+    lv_style_set_bg_color(&info_chart_placeholder_style, COLOR_F2F2F2);
+    lv_style_set_bg_opa(&info_chart_placeholder_style, LV_OPA_COVER);
+    lv_style_set_border_color(&info_chart_placeholder_style, COLOR_CCCCCC);
+    lv_style_set_border_opa(&info_chart_placeholder_style, LV_OPA_COVER);
+    lv_style_set_border_width(&info_chart_placeholder_style, 1);
+    lv_style_set_radius(&info_chart_placeholder_style, 0);
+
+    /* chart 本体：MAIN 部分（尺寸/对齐/背景/线/边框/pad） */
+    lv_style_init(&info_chart_main_style);
+    lv_style_set_size(&info_chart_main_style, 192, 28);
+    lv_style_set_align(&info_chart_main_style, LV_ALIGN_CENTER);
+    lv_style_set_bg_opa(&info_chart_main_style, LV_OPA_TRANSP);
+    lv_style_set_line_width(&info_chart_main_style, 0);
+    lv_style_set_border_width(&info_chart_main_style, 0);
+    lv_style_set_pad_all(&info_chart_main_style, 0);
+
+    /* chart INDICATOR：线宽 0 + 尺寸 0 */
+    lv_style_init(&info_chart_indicator_style);
+    lv_style_set_line_width(&info_chart_indicator_style, 0);
+    lv_style_set_size(&info_chart_indicator_style, 0, 0);
+
+    /* chart SCROLLBAR：线宽 0 */
+    lv_style_init(&info_chart_scrollbar_style);
+    lv_style_set_line_width(&info_chart_scrollbar_style, 0);
+
+    /* chart ITEMS：线端圆角 */
+    lv_style_init(&info_chart_items_style);
+    lv_style_set_line_rounded(&info_chart_items_style, true);
+}
+
+
+ lv_style_t app_title_row_base_style;
+/* menu_panel 专属 */
+ lv_style_t menu_card_style;
+ lv_style_t menu_title_row_style;
+ lv_style_t menu_title_icon_style;
+ lv_style_t menu_title_label_style;
+ lv_style_t menu_scroll_list_style;
+ lv_style_t menu_sub_list_style;
+ lv_style_t menu_row_cont_style;
+ lv_style_t menu_sub_btn_style;
+
+static void menu_style_init(void)
+{
+
+    /* ===== 与 info_panel 共用：标题行底色 ===== */
+    lv_style_init(&app_title_row_base_style);
+    lv_style_set_size(&app_title_row_base_style, lv_pct(100), 37);
+    lv_style_set_bg_color(&app_title_row_base_style, COLOR_F2F2F2);
+    lv_style_set_bg_opa(&app_title_row_base_style, LV_OPA_COVER);
+
+    /* ===== menu card：size/margin/align ===== */
+    lv_style_init(&menu_card_style);
+    lv_style_set_size(&menu_card_style, lv_pct(100), lv_pct(100));
+    lv_style_set_margin_all(&menu_card_style, 2);
+    lv_style_set_align(&menu_card_style, LV_ALIGN_CENTER);
+
+    /* ===== menu 标题行：底部 1px 分隔线 + flex ===== */
+    lv_style_init(&menu_title_row_style);
+    lv_style_set_border_color(&menu_title_row_style, COLOR_999999);
+    lv_style_set_border_opa(&menu_title_row_style, LV_OPA_COVER);
+    lv_style_set_border_width(&menu_title_row_style, 1);
+    lv_style_set_border_side(&menu_title_row_style, LV_BORDER_SIDE_BOTTOM);
+    lv_style_set_flex_flow(&menu_title_row_style, LV_FLEX_FLOW_ROW);
+    lv_style_set_flex_main_place(&menu_title_row_style, LV_FLEX_ALIGN_START);
+    lv_style_set_flex_cross_place(&menu_title_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&menu_title_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_pad_left(&menu_title_row_style, 7);
+    lv_style_set_pad_right(&menu_title_row_style, 35);
+    lv_style_set_align(&menu_title_row_style, LV_ALIGN_TOP_MID);
+
+    /* ===== menu 标题图标：仅 translate ===== */
+    lv_style_init(&menu_title_icon_style);
+    lv_style_set_translate_x(&menu_title_icon_style, -7);
+
+    /* ===== menu 标题文本 ===== */
+    lv_style_init(&menu_title_label_style);
+    lv_style_set_flex_grow(&menu_title_label_style, 1);
+    lv_style_set_text_font(&menu_title_label_style, &font_isdt_c8pro_18_2);
+    lv_style_set_text_align(&menu_title_label_style, LV_TEXT_ALIGN_CENTER);
+
+    /* ===== menu 滚动列表 ===== */
+    lv_style_init(&menu_scroll_list_style);
+    lv_style_set_size(&menu_scroll_list_style, lv_pct(100), 0);  // 高由 create 设
+    lv_style_set_bg_opa(&menu_scroll_list_style, LV_OPA_TRANSP);
+    lv_style_set_clip_corner(&menu_scroll_list_style, true);
+    lv_style_set_pad_bottom(&menu_scroll_list_style, 4);
+    lv_style_set_pad_row(&menu_scroll_list_style, 0);
+    lv_style_set_flex_flow(&menu_scroll_list_style, LV_FLEX_FLOW_COLUMN);
+    lv_style_set_flex_main_place(&menu_scroll_list_style, LV_FLEX_ALIGN_START);
+    lv_style_set_flex_cross_place(&menu_scroll_list_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&menu_scroll_list_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_align(&menu_scroll_list_style, LV_ALIGN_TOP_MID);
+
+    /* ===== menu 子列表 ===== */
+    lv_style_init(&menu_sub_list_style);
+    lv_style_set_size(&menu_sub_list_style, 123, lv_pct(100));
+    lv_style_set_align(&menu_sub_list_style, LV_ALIGN_TOP_RIGHT);
+    lv_style_set_bg_color(&menu_sub_list_style, COLOR_D9D9D9);
+    lv_style_set_bg_opa(&menu_sub_list_style, LV_OPA_COVER);
+    lv_style_set_border_width(&menu_sub_list_style, 4);
+    lv_style_set_border_color(&menu_sub_list_style, COLOR_D9D9D9);
+    lv_style_set_border_opa(&menu_sub_list_style, LV_OPA_COVER);
+    lv_style_set_radius(&menu_sub_list_style, 10);
+    lv_style_set_pad_row(&menu_sub_list_style, 0);
+    lv_style_set_flex_flow(&menu_sub_list_style, LV_FLEX_FLOW_COLUMN);
+    lv_style_set_flex_main_place(&menu_sub_list_style, LV_FLEX_ALIGN_START);
+    lv_style_set_flex_cross_place(&menu_sub_list_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&menu_sub_list_style, LV_FLEX_ALIGN_CENTER);
+
+    /* ===== menu 行容器 ===== */
+    lv_style_init(&menu_row_cont_style);
+    lv_style_set_size(&menu_row_cont_style, lv_pct(100), 41);
+    lv_style_set_bg_opa(&menu_row_cont_style, LV_OPA_TRANSP);
+    lv_style_set_flex_flow(&menu_row_cont_style, LV_FLEX_FLOW_ROW);
+    lv_style_set_flex_main_place(&menu_row_cont_style, LV_FLEX_ALIGN_START);
+    lv_style_set_flex_cross_place(&menu_row_cont_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&menu_row_cont_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_pad_left(&menu_row_cont_style, 0);
+    lv_style_set_pad_right(&menu_row_cont_style, 10);
+    lv_style_set_pad_column(&menu_row_cont_style, 0);
+
+    /* ===== menu 子项按钮 ===== */
+    lv_style_init(&menu_sub_btn_style);
+    lv_style_set_size(&menu_sub_btn_style, lv_pct(100), 40);
+    lv_style_set_radius(&menu_sub_btn_style, 10);
+    lv_style_set_flex_flow(&menu_sub_btn_style, LV_FLEX_FLOW_ROW);
+    lv_style_set_flex_main_place(&menu_sub_btn_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_cross_place(&menu_sub_btn_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&menu_sub_btn_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_text_font(&menu_sub_btn_style, &font_isdt_c8pro_18_2);
+    lv_style_set_text_align(&menu_sub_btn_style, LV_TEXT_ALIGN_CENTER);
+}
+
+/* task_panel 专属 */
+ lv_style_t task_root_style;
+ lv_style_t task_bar_bg_style;
+ lv_style_t task_bar_row_ver_style;
+ lv_style_t task_bar_row_hor_style;
+ lv_style_t task_bar_item_style;
+ lv_style_t task_title_row_style;
+ lv_style_t task_title_icon_style;
+ lv_style_t task_title_label_style;
+ lv_style_t task_row_icon_style;
+ lv_style_t task_row_title_label_style;
+ lv_style_t task_row_value_label_style;
+ lv_style_t task_row_arrow_style;
+ lv_style_t task_spacer_style;
+
+ /* ---------- roller 后缀文本标签样式 ---------- */
+ lv_style_t style_roller_label_white;
+ lv_style_t style_roller_label_black;
+
+static void task_style_init(void)
+{
+    /* 根面板：透明 + pad 2 + 禁滚动；pivot 留 create */
+    lv_style_init(&task_root_style);
+    lv_style_set_size(&task_root_style, lv_pct(100), lv_pct(100));
+    lv_style_set_bg_color(&task_root_style, COLOR_CLEAR);
+    lv_style_set_bg_opa(&task_root_style, LV_OPA_TRANSP);
+    lv_style_set_pad_all(&task_root_style, 2);
+    lv_style_set_align(&task_root_style, LV_ALIGN_CENTER);
+
+    // /* 黑色遮底：只放颜色，size/align 依赖 layout 留 create */ 
+    // lv_style_init(&task_bar_bg_style);
+    // lv_style_set_bg_color(&task_bar_bg_style, COLOR_000000);
+    // lv_style_set_bg_opa(&task_bar_bg_style, LV_OPA_COVER);
+
+    /* bar_row VER */
+    lv_style_init(&task_bar_row_ver_style);
+    lv_style_set_size(&task_bar_row_ver_style, 320 - 2 * 2, 2);
+    lv_style_set_align(&task_bar_row_ver_style, LV_ALIGN_TOP_MID);
+    lv_style_set_bg_opa(&task_bar_row_ver_style, LV_OPA_TRANSP);
+    lv_style_set_pad_column(&task_bar_row_ver_style, 40);
+    lv_style_set_pad_row(&task_bar_row_ver_style, 0);
+    lv_style_set_pad_left(&task_bar_row_ver_style, 18);
+    lv_style_set_pad_right(&task_bar_row_ver_style, 18);
+    lv_style_set_pad_top(&task_bar_row_ver_style, 0);
+    lv_style_set_pad_bottom(&task_bar_row_ver_style, 0);
+
+    /* bar_row HOR */
+    lv_style_init(&task_bar_row_hor_style);
+    lv_style_set_size(&task_bar_row_hor_style, 2, 236);
+    lv_style_set_align(&task_bar_row_hor_style, LV_ALIGN_RIGHT_MID);
+    lv_style_set_bg_opa(&task_bar_row_hor_style, LV_OPA_TRANSP);
+    lv_style_set_pad_column(&task_bar_row_hor_style, 0);
+    lv_style_set_pad_row(&task_bar_row_hor_style, 32);
+    lv_style_set_pad_left(&task_bar_row_hor_style, 0);
+    lv_style_set_pad_right(&task_bar_row_hor_style, 0);
+    lv_style_set_pad_top(&task_bar_row_hor_style, 14);
+    lv_style_set_pad_bottom(&task_bar_row_hor_style, 68);
+
+    /* bar_row 内格子：只放公共，bg_color 动态 */
+    lv_style_init(&task_bar_item_style);
+    lv_style_set_bg_opa(&task_bar_item_style, LV_OPA_COVER);
+
+    /* 标题行：公共底色之外补 flex/pad/align */
+    lv_style_init(&task_title_row_style);
+    lv_style_set_flex_flow(&task_title_row_style, LV_FLEX_FLOW_ROW);
+    lv_style_set_flex_main_place(&task_title_row_style, LV_FLEX_ALIGN_START);
+    lv_style_set_flex_cross_place(&task_title_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_flex_track_place(&task_title_row_style, LV_FLEX_ALIGN_CENTER);
+    lv_style_set_pad_left(&task_title_row_style, 7);
+    lv_style_set_pad_right(&task_title_row_style, 35);
+    lv_style_set_align(&task_title_row_style, LV_ALIGN_TOP_MID);
+
+    /* 标题图标：recolor + translate；pad 用公共 app_title_icon_base_style */
+    lv_style_init(&task_title_icon_style);
+    lv_style_set_image_recolor(&task_title_icon_style, COLOR_808080);
+    lv_style_set_image_recolor_opa(&task_title_icon_style, LV_OPA_COVER);
+    lv_style_set_translate_x(&task_title_icon_style, -7);
+
+    /* 标题文本：颜色/字体/居中/pad；flex_grow 留 create 更灵活 */
+    lv_style_init(&task_title_label_style);
+    lv_style_set_text_color(&task_title_label_style, COLOR_333333);
+    lv_style_set_text_font(&task_title_label_style, &font_isdt_c8pro_18_2);
+    lv_style_set_text_align(&task_title_label_style, LV_TEXT_ALIGN_CENTER);
+    lv_style_set_pad_right(&task_title_label_style, 23);
+    lv_style_set_flex_grow(&task_title_label_style, 1);
+
+    /* 行图标：recolor + margin */
+    lv_style_init(&task_row_icon_style);
+    lv_style_set_image_recolor(&task_row_icon_style, COLOR_4D4D4D);
+    lv_style_set_image_recolor_opa(&task_row_icon_style, LV_OPA_COVER);
+    lv_style_set_margin_right(&task_row_icon_style, 15);
+
+    /* 行标题文本 */
+    lv_style_init(&task_row_title_label_style);
+    lv_style_set_text_color(&task_row_title_label_style, COLOR_4D4D4D);
+    lv_style_set_text_font(&task_row_title_label_style, &font_isdt_c8pro_18_2);
+    lv_style_set_flex_grow(&task_row_title_label_style, 1);
+
+    /* 行值文本 */
+    lv_style_init(&task_row_value_label_style);
+    lv_style_set_text_color(&task_row_value_label_style, COLOR_000000);
+    lv_style_set_text_font(&task_row_value_label_style, &font_isdt_c8pro_18_2);
+    lv_style_set_margin_right(&task_row_value_label_style, 9);
+
+    /* 右箭头 */
+    // lv_style_init(&task_row_arrow_style);
+    // lv_style_set_image_recolor(&task_row_arrow_style, COLOR_000000);
+    // lv_style_set_image_recolor_opa(&task_row_arrow_style, LV_OPA_COVER);
+
+    /* spacer：只放颜色，高度/flag 留 create */
+    lv_style_init(&task_spacer_style);
+    lv_style_set_bg_color(&task_spacer_style, COLOR_D9D9D9);
+    lv_style_set_bg_opa(&task_spacer_style, LV_OPA_COVER);
+
+    lv_style_init(&style_roller_label_white);
+    lv_style_set_text_font(&style_roller_label_white, &font_isdt_c8pro_18_2);
+    lv_style_set_text_align(&style_roller_label_white, LV_TEXT_ALIGN_CENTER);
+    lv_style_set_text_color(&style_roller_label_white, COLOR_FFFFFF);
+    lv_style_set_border_width(&style_roller_label_white, 0);
+
+    lv_style_init(&style_roller_label_black);
+    lv_style_set_text_font(&style_roller_label_black, &font_isdt_c8pro_18_2);
+    lv_style_set_text_align(&style_roller_label_black, LV_TEXT_ALIGN_CENTER);
+    lv_style_set_text_color(&style_roller_label_black, COLOR_000000);
+    lv_style_set_border_width(&style_roller_label_black, 0);
+
+}
+
+static lv_style_t menu_tab_mask_style;
+static lv_style_t menu_tab_bg_style;
+static lv_style_t menu_tab_item_style;
+static lv_style_t menu_tab_item_pressed_style;
+
+static void menu_tab_static_styles_init(void)
+{
+    // /* menu_tab_mask：透明遮罩 */
+    // lv_style_init(&menu_tab_mask_style);
+    // lv_style_set_bg_opa(&menu_tab_mask_style, LV_OPA_TRANSP);
+
+    /* menu_tab_bg：白色圆角背景，内边距 2，行间距 0 */
+    lv_style_init(&menu_tab_bg_style);
+    lv_style_set_radius(&menu_tab_bg_style, 10);
+    lv_style_set_bg_color(&menu_tab_bg_style, lv_color_hex(0xFFFFFF));
+    lv_style_set_pad_all(&menu_tab_bg_style, 2);
+    lv_style_set_pad_row(&menu_tab_bg_style, 0);
+
+    /* item：圆角 10、边框宽 2、边框不透明 */
+    lv_style_init(&menu_tab_item_style);
+    lv_style_set_radius(&menu_tab_item_style, 10);
+    lv_style_set_border_width(&menu_tab_item_style, 2);
+    lv_style_set_border_opa(&menu_tab_item_style, LV_OPA_COVER);
+
+    lv_style_set_bg_color(&menu_tab_item_style, lv_color_hex(0xFFFFFF));
+    lv_style_set_border_color(&menu_tab_item_style, lv_color_hex(0xFFFFFF));
+
+    /* item 按下态：非当前 TAB_SCREEN 项使用 */
+    lv_style_init(&menu_tab_item_pressed_style);
+    lv_style_set_border_color(&menu_tab_item_pressed_style, lv_color_hex(0x000000));
+    lv_style_set_bg_color(&menu_tab_item_pressed_style, lv_color_hex(0xCCCCCC));
+}
+
+/* ---------- 通用 ---------- */
+ lv_style_t style_transparent_cont;          // 透明容器
+ lv_style_t style_transform_pivot_center;    // transform 中心点
+
+/* ---------- build_batt ---------- */
+ lv_style_t style_batt_body_struct;
+ lv_style_t style_batt_terminal_pressed_ver;
+ lv_style_t style_batt_terminal_pressed_hor;
+ lv_style_t style_batt_body_pressed_ver;
+ lv_style_t style_batt_body_pressed_hor;
+ lv_style_t style_batt_arc_main;
+ lv_style_t style_batt_arc_indicator_width;  // 颜色 C_BATT_STANBY 动态，不放入
+ lv_style_t style_workstatus_img;
+ lv_style_t style_batt_text_label;
+ lv_style_t style_setting_img;
+ lv_style_t style_setting_img_pressed;
+
+/* ---------- update_batt_com_panel_layout ---------- */
+ lv_style_t style_batt_com_light;
+ lv_style_t style_small_batt_bg;
+ lv_style_t style_small_batt_bg_pad_ver;
+ lv_style_t style_small_batt_bg_pad_hor;
+
+/* ---------- build_signal_indicator_bg ---------- */
+ lv_style_t style_signal_item;
+ lv_style_t style_signal_img;
+ lv_style_t style_signal_line_ver;
+ lv_style_t style_signal_line_hor;
+
+/* ---------- build_toolbar / ui_charger_create ---------- */
+ lv_style_t style_menu_btn;
+ lv_style_t style_menu_btn_pressed;
+ lv_style_t style_menu_img;
+ lv_style_t style_batt_com_panel;
+ lv_style_t style_signal_indicator_bg;
+ lv_style_t style_bottom_panel;
+
+static void extracted_styles_init(void)
+{
+    /* 透明容器：bg CLEAR + 全透明 */
+    lv_style_init(&style_transparent_cont);
+    lv_style_set_bg_color(&style_transparent_cont, COLOR_CLEAR);
+    lv_style_set_bg_opa(&style_transparent_cont, LV_OPA_TRANSP);
+
+    /* transform 中心点：batt_terminal / batt_body / setting_img 共用 */
+    lv_style_init(&style_transform_pivot_center);
+    lv_style_set_transform_pivot_x(&style_transform_pivot_center, lv_pct(50));
+    lv_style_set_transform_pivot_y(&style_transform_pivot_center, lv_pct(50));
+
+    /* batt_body 结构样式：背景 262626、边框宽/不透明；边框颜色动态，不放入 */
+    lv_style_init(&style_batt_body_struct);
+    lv_style_set_bg_color(&style_batt_body_struct, lv_color_hex(0x262626));
+    lv_style_set_border_width(&style_batt_body_struct, 1);
+    lv_style_set_border_opa(&style_batt_body_struct, LV_OPA_COVER);
+
+    /* batt_terminal 按下放大：竖向 / 横向 */
+    lv_style_init(&style_batt_terminal_pressed_ver);
+    lv_style_set_transform_scale_x(&style_batt_terminal_pressed_ver, 269);
+    lv_style_set_transform_scale_y(&style_batt_terminal_pressed_ver, 307);
+
+    lv_style_init(&style_batt_terminal_pressed_hor);
+    lv_style_set_transform_scale_x(&style_batt_terminal_pressed_hor, 282);
+    lv_style_set_transform_scale_y(&style_batt_terminal_pressed_hor, 264);
+
+    /* batt_body 按下放大：竖向 / 横向 */
+    lv_style_init(&style_batt_body_pressed_ver);
+    lv_style_set_transform_scale_x(&style_batt_body_pressed_ver, 263);
+    lv_style_set_transform_scale_y(&style_batt_body_pressed_ver, 259);
+
+    lv_style_init(&style_batt_body_pressed_hor);
+    lv_style_set_transform_scale_x(&style_batt_body_pressed_hor, 258);
+    lv_style_set_transform_scale_y(&style_batt_body_pressed_hor, 262);
+
+    /* arc MAIN：背景弧宽/颜色/不透明 */
+    lv_style_init(&style_batt_arc_main);
+    lv_style_set_arc_width(&style_batt_arc_main, 2);
+    lv_style_set_arc_color(&style_batt_arc_main, lv_color_hex(0x0D0D0D));
+    lv_style_set_arc_opa(&style_batt_arc_main, LV_OPA_COVER);
+
+    /* arc INDICATOR：只提取宽度；颜色 C_BATT_STANBY 由状态更新动态控制 */
+    lv_style_init(&style_batt_arc_indicator_width);
+    lv_style_set_arc_width(&style_batt_arc_indicator_width, 2);
+
+    /* workstatus 图片着色 */ 
+    // lv_style_init(&style_workstatus_img);
+    // lv_style_set_image_recolor(&style_workstatus_img, lv_color_hex(0x000000));
+    // lv_style_set_image_recolor_opa(&style_workstatus_img, LV_OPA_COVER);
+
+    /* batt 文本标签：白字 + 字体 */
+    lv_style_init(&style_batt_text_label);
+    lv_style_set_text_color(&style_batt_text_label, lv_color_hex(0xFFFFFF));
+    lv_style_set_text_font(&style_batt_text_label, &font_fsex300_16_2);
+
+    /* setting 图片默认着色 */
+    lv_style_init(&style_setting_img);
+    lv_style_set_image_recolor(&style_setting_img, lv_color_hex(0x0D0D0D));
+    lv_style_set_image_recolor_opa(&style_setting_img, LV_OPA_COVER);
+
+    /* setting 图片按下放大 */
+    lv_style_init(&style_setting_img_pressed);
+    lv_style_set_transform_scale_x(&style_setting_img_pressed, 300);
+    lv_style_set_transform_scale_y(&style_setting_img_pressed, 307);
+
+    /* batt_coms[].light：黑底、圆角 5 */
+    lv_style_init(&style_batt_com_light);
+    lv_style_set_bg_color(&style_batt_com_light, lv_color_hex(0x000000));
+    lv_style_set_radius(&style_batt_com_light, 5);
+
+    /* small_batt_bg：黑底、内边距 2 */
+    lv_style_init(&style_small_batt_bg);
+    lv_style_set_bg_color(&style_small_batt_bg, lv_color_hex(0x000000));
+    lv_style_set_pad_all(&style_small_batt_bg, 2);
+
+    /* small_batt_bg 行列间距：竖向 / 横向 */
+    lv_style_init(&style_small_batt_bg_pad_ver);
+    lv_style_set_pad_column(&style_small_batt_bg_pad_ver, 2);
+    lv_style_set_pad_row(&style_small_batt_bg_pad_ver, 0);
+
+    lv_style_init(&style_small_batt_bg_pad_hor);
+    lv_style_set_pad_column(&style_small_batt_bg_pad_hor, 0);
+    lv_style_set_pad_row(&style_small_batt_bg_pad_hor, 2);
+
+    /* 信号指示 item：1A1A1A + 圆角 5 */
+    lv_style_init(&style_signal_item);
+    lv_style_set_bg_color(&style_signal_item, lv_color_hex(0x1A1A1A));
+    lv_style_set_radius(&style_signal_item, 5);
+
+    /* 信号图标着色 */
+    lv_style_init(&style_signal_img);
+    lv_style_set_image_recolor_opa(&style_signal_img, LV_OPA_COVER);
+    lv_style_set_image_recolor(&style_signal_img, lv_color_hex(0x4D4D4D));
+
+    /* 信号横线：颜色 4D4D4D；圆角随 slave_device_count 分两套 */
+    lv_style_init(&style_signal_line_ver);
+    lv_style_set_bg_color(&style_signal_line_ver, lv_color_hex(0x4D4D4D));
+    lv_style_set_radius(&style_signal_line_ver, 2);
+
+    lv_style_init(&style_signal_line_hor);
+    lv_style_set_bg_color(&style_signal_line_hor, lv_color_hex(0x4D4D4D));
+    lv_style_set_radius(&style_signal_line_hor, 1);
+
+    // /* menu_btn：默认 F2F2F2，按下 C_BOTTOM_PANEL */
+    // lv_style_init(&style_menu_btn);
+    // lv_style_set_bg_color(&style_menu_btn, lv_color_hex(0xF2F2F2));
+
+    lv_style_init(&style_menu_btn_pressed);
+    lv_style_set_bg_color(&style_menu_btn_pressed, COLOR_CCCCCC);
+
+    /* menu_img 着色 */
+    lv_style_init(&style_menu_img);
+    lv_style_set_image_recolor_opa(&style_menu_img, LV_OPA_COVER);
+    lv_style_set_image_recolor(&style_menu_img, lv_color_hex(0x000000));
+
+    /* batt_com_panel：黑底、pad_all 3、pad_column BATT_PANEL_PAD */
+    lv_style_init(&style_batt_com_panel);
+    lv_style_set_bg_color(&style_batt_com_panel, lv_color_hex(0x000000));
+    lv_style_set_pad_all(&style_batt_com_panel, 3);
+    lv_style_set_pad_column(&style_batt_com_panel, 4);
+
+    /* signal_indicator_bg：透明 + 左右 pad */
+    lv_style_init(&style_signal_indicator_bg);
+    lv_style_set_bg_color(&style_signal_indicator_bg, COLOR_CLEAR);
+    lv_style_set_bg_opa(&style_signal_indicator_bg, LV_OPA_TRANSP);
+    lv_style_set_pad_left(&style_signal_indicator_bg, 2);
+    lv_style_set_pad_right(&style_signal_indicator_bg, 3);
+
+    /* bottom_panel：F2F2F2 */
+    lv_style_init(&style_bottom_panel);
+    lv_style_set_bg_color(&style_bottom_panel, lv_color_hex(0xF2F2F2));
+}
 
 lv_style_t* get_bg_style(void)
 {
@@ -121,6 +740,12 @@ static void init_style(){
     lv_style_set_radius(&bg_style, 0);//圆角为0
     lv_style_set_pad_all(&bg_style, 0);//内边距为0
     lv_style_set_margin_all(&bg_style, 0);
+
+    info_style_init();
+    menu_style_init();
+    task_style_init();
+    menu_tab_static_styles_init();
+    extracted_styles_init();
 }
 
 
@@ -258,7 +883,7 @@ static void init_data()
 static void update_tab_img_text(int tab_idx)
 {
     if (tab_idx > TAB_COUNT - 1) return;
-    lv_image_dsc_t* new_img = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? menu_tab_btns[tab_idx].main_img : menu_tab_btns[tab_idx].selected_img;
+    const lv_image_dsc_t* new_img = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? menu_tab_btns[tab_idx].main_img : menu_tab_btns[tab_idx].selected_img;
     int32_t new_text = com_panel_cfg.menu_tab_datas[tab_idx] == 0 ? menu_tab_btns[tab_idx].main_text : menu_tab_btns[tab_idx].selected_text;
     if (menu_tab_icon[tab_idx])   lv_image_set_src(menu_tab_icon[tab_idx],new_img);
     if (menu_tab_label[tab_idx])  lv_label_set_text(menu_tab_label[tab_idx], GetLanguageString(new_text));
@@ -645,7 +1270,7 @@ static void UI_Data_Updata(lv_timer_t * timer)
                                 if(info_panel)
                                 {
                                     current_selected_bar_idx = k;
-                                    update_battery_info_ui(battI_show);
+                                    update_battery_info_ui();
                                     manage_chart_timer(battI_show);
                                 }
                                 break;
@@ -686,7 +1311,7 @@ static void UI_Data_Updata(lv_timer_t * timer)
                         {
                             manage_chart_timer(battI);
                         }
-                        update_battery_info_ui(battI);                      
+                        update_battery_info_ui();                      
                     }
                     // update_battery_ui(battI,0);
                     update_battery_ui(0);
@@ -709,7 +1334,7 @@ static void UI_Data_Updata(lv_timer_t * timer)
                 // lv_delete_layout(&bar_layout);
                 if(info_panel)
                 {
-                    destroy_info_chart(GET_BATT_INDEX(com_panel_cfg.selected,current_selected_bar_idx));
+                    destroy_info_chart();
                     lv_delete_layout(&info_panel);
                 }
                 

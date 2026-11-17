@@ -254,3 +254,4 @@ The project can use **SDL** but it can be easily relaced by any other built-in L
 cd /Users/user/Desktop/Test/Github/LVGLForVSCode_Simulator_v9
 rm -rf lvgl
 mv lvgl-9.3.0-bak lvgl
+
