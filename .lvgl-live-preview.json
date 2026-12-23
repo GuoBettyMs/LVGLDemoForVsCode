@@ -1,17 +1,13 @@
 {
-  "mainFile": "main/src/ui_desks/trae_demo/demo_main.c",
+  "mainFile": "main/src/ui_desks/xiaozhi/ui_clock.c",
   "dependencies": [
-    "main/src/ui_desks/trae_demo/bar_page.c",
-    "main/src/ui_desks/trae_demo/task_panel.c",
-    "main/src/ui_desks/trae_demo/task_icons.c",
-    "main/src/ui_desks/trae_demo/ui_charger.c"
   ],
   "includePaths": [
     ".",
     "./lvgl",
     "./main/src",
     "./main/src/ui_desks",
-    "./main/src/ui_desks/trae_demo"
+    "./main/src/ui_desks/xiaozhi"
   ],
   "lvglPath": "./lvgl",
   "lvConfPath": "./lv_conf.h"

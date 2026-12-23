@@ -20,6 +20,7 @@
 #include "ui_desks/c8pro/page_main_v3.h"
 #include "ui_desks/n8evo/page_main.h"
 #include "ui_desks/trae_demo/demo_main.h"
+#include "ui_desks/xiaozhi/ui_clock.h"
 
 /*********************
  *      DEFINES
@@ -86,7 +87,8 @@ int main(int argc, char **argv)
   // lv_demo_widgets();
   // page_create_v2();
   // trae_demo_create();
-  page_main_create_v3();
+  // page_main_create_v3();
+ui_init();
 
   while(1) {
           

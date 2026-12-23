@@ -255,3 +255,21 @@ cd /Users/user/Desktop/Test/Github/LVGLForVSCode_Simulator_v9
 rm -rf lvgl
 mv lvgl-9.3.0-bak lvgl
 
+{
+  "mainFile": "main/src/ui_desks/trae_demo/demo_main.c",
+  "dependencies": [
+    "main/src/ui_desks/trae_demo/bar_page.c",
+    "main/src/ui_desks/trae_demo/task_panel.c",
+    "main/src/ui_desks/trae_demo/task_icons.c",
+    "main/src/ui_desks/trae_demo/ui_charger.c"
+  ],
+  "includePaths": [
+    ".",
+    "./lvgl",
+    "./main/src",
+    "./main/src/ui_desks",
+    "./main/src/ui_desks/trae_demo"
+  ],
+  "lvglPath": "./lvgl",
+  "lvConfPath": "./lv_conf.h"
+}

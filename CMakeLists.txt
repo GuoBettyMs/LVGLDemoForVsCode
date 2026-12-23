@@ -92,10 +92,14 @@ file(GLOB N8_EVO
     ${PROJECT_SOURCE_DIR}/main/src/ui_desks/n8evo/img/*.c
 )
 
-# ${TRAE_DEMO} 
 file(GLOB C8_PRO 
     ${PROJECT_SOURCE_DIR}/main/src/ui_desks/c8pro/*.c
     ${PROJECT_SOURCE_DIR}/main/src/ui_desks/c8pro/assets/img/*.c
+)
+
+file(GLOB XIAOZHI 
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/xiaozhi/*.c
+    ${PROJECT_SOURCE_DIR}/main/src/ui_desks/xiaozhi/assets/img/*.c
 )
 
 # 主可执行文件（add_executable）
@@ -127,6 +131,7 @@ else()
         ${C8_PRO}
         ${LANGUAGE_SOURCES}
         ${FONT_SOURCES}
+        ${XIAOZHI}
     )
 endif()
 
